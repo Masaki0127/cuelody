@@ -1,0 +1,64 @@
+{
+  "composition_mode": "arrangement",
+  "prompt": "On a rain-washed station platform, someone waves goodbye. A moment later a friend waves back through the window of the departing train. Write a short instrumental film cue about the moment a sad farewell turns to relief. Keep the melody out front and preserve the pauses between phrases as the rhythm picks up. Give every track the natural sound of the same small room. No train sound effects.",
+  "bpm": 120,
+  "meter": "4/4",
+  "keyscale": "D minor",
+  "plan": {
+    "theme": "Build the call around a short, short, long rhythm. Let an answer in the same rhythm arrive at the end.",
+    "harmony": "Stay in D minor with a brief glimpse of F major in the middle. Leave the call unresolved and save the first full resolution to the tonic for the answer.",
+    "ending": "Land softly on the downbeat of the last bar. Let the sound decay without adding any new notes."
+  },
+  "instruments": [
+    {
+      "name": "Piano",
+      "cue": "Solo grand piano with a soft, rounded attack. Keep the melody slightly louder than the bass. Let the call rise through three notes, with two short, buoyant attacks and a sustained third note. Change the sustain pedal with each chord."
+    },
+    {
+      "name": "Drums",
+      "cue": "A compact acoustic kit with a short, rounded kick and dry rim clicks on the snare. Keep the closed hi-hat light and quiet. Avoid crashes and long fills."
+    }
+  ],
+  "structure": [
+    {
+      "name": "Intro",
+      "bars": 4,
+      "cue": "Wave twice to someone moving away. Make the second gesture softer and leave the last beat open for an answer.",
+      "parts": {
+        "Piano": {
+          "cue": "Play the rising three-note call once every two bars in the upper middle register of the right hand. Add a single low left-hand note at the start of each phrase. Lift the pedal and leave the last beat silent."
+        },
+        "Drums": {
+          "rest": true
+        }
+      }
+    },
+    {
+      "name": "Build",
+      "bars": 4,
+      "cue": "The train begins to move. Increase the rhythmic activity at a constant tempo, then stop all movement for the last beat.",
+      "parts": {
+        "Piano": {
+          "cue": "Repeat the right-hand call an octave higher. Connect the left-hand arpeggios in flowing eighth notes, gradually growing louder toward the third bar. Rest on beat four of the final bar."
+        },
+        "Drums": {
+          "cue": "Play kick on beats one and three, rim clicks on two and four, and closed hi-hat eighths with light accents on the offbeats. In the last bar, stop on the kick on beat three and rest on beat four."
+        }
+      }
+    },
+    {
+      "name": "Reprise",
+      "bars": 4,
+      "variation_of": "Intro",
+      "cue": "A wave finally comes back through the window. Return to the stillness of the opening and fill the earlier silence with a brief reply.",
+      "parts": {
+        "Piano": {
+          "cue": "Play the right-hand call once at its original pitch. Wait one beat. Rest the right hand while the left answers with three descending notes in the middle register, matching the call's rhythm. On the downbeat of the last bar, bring both hands together for a soft chord over low D and slowly release the pedal."
+        },
+        "Drums": {
+          "rest": true
+        }
+      }
+    }
+  ]
+}

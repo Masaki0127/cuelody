@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "strict": true, "target": "ES2023", "lib": ["ES2023","DOM","DOM.Iterable"],
+    "types": ["node","react","react-dom"], "module": "ESNext", "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true, "noEmit": true, "esModuleInterop": true,
+    "jsx": "react-jsx", "skipLibCheck": true, "noUnusedLocals": true
+  },
+  "include": ["src"]
+}

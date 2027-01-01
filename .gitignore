@@ -1,0 +1,23 @@
+# Track only what is published. Songs, models, records and builds stay out of Git.
+/*
+!/.gitattributes
+!/.gitignore
+!/LICENSE
+!/README.md
+!/THIRD_PARTY.md
+!/docs/
+/docs/*
+!/docs/SETUP.md
+!/docs/images/
+!/docs/composition-if-v2/
+!/editor/
+!/engine/
+!/tools/
+/tools/*
+!/tools/build_composition_api.py
+
+__pycache__/
+*.pyc
+*.log
+*.lnk
+*.partial

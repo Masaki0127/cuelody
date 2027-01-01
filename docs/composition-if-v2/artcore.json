@@ -1,0 +1,24 @@
+{
+  "composition_mode": "continuous",
+  "prompt": "A rush of morning sky as the clouds break open. Fast instrumental artcore led by piano and strings. Center the bright, percussive piano attack and spread the strings wide. Keep the kick and snare tails short so the melody stays clear over the rapid beat.",
+  "bpm": 180,
+  "meter": "4/4",
+  "keyscale": "F# minor",
+  "structure": [
+    {
+      "name": "Build",
+      "bars": 4,
+      "cue": "Solo piano. Pulse in steady eighth notes in the bass and play a short rising phrase twice in the middle register with the right hand. Hold the high note only at the end of the second phrase. Release the pedal for one beat of silence."
+    },
+    {
+      "name": "Chorus",
+      "bars": 8,
+      "cue": "On the first kick, violins take the rising piano phrase up an octave. For four bars, use long, singing bow strokes over finely chopped breakbeats. For the next four, cellos answer with a descending line and piano adds short offbeat chords. Drop the drums on the last beat and let the strings ring."
+    },
+    {
+      "name": "Coda",
+      "bars": 4,
+      "cue": "Keep the drums silent. As the strings fade, play the opening rising piano phrase once. Cut the last note short this time and settle onto a quiet low chord. Leave the entire last bar for its natural decay."
+    }
+  ]
+}

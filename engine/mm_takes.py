@@ -1,0 +1,286 @@
+"""Turn a selected region into reversible takes. No inference runs on import."""
+from __future__ import annotations
+from copy import deepcopy
+import time, math, uuid, hashlib
+import numpy as np
+import mmake
+from mmake import require
+from mm_util import ACE_MODEL,bar_seconds,sha
+from mm_render import SR,frame,render_track,curve_value,_curves,fade,fit,write,read,signature,mix
+
+def _id():return uuid.uuid4().hex[:15]
+def active(e):return e.get("active",True) and not e.get("mute",False)
+def within(e,start,end):return e["start"]<end-1e-7 and e["end"]>start+1e-7
+def _source(c,t):return c["in"]+(c["out"]-c["in"])*(t-c["start"])/(c["end"]-c["start"])
+def trim(c,start,end):
+    row=dict(c,id=_id(),start=start,end=end)
+    if "in" in c:
+        row.update({"in":max(c["in"],_source(c,start)),"out":min(c["out"],_source(c,end))})
+        if start>c["start"]+.00001:row["fadeIn"]=0
+        if end<c["end"]-.00001:row["fadeOut"]=0
+    return row
+
+def selected_codes(m,folder,track,start,end,strict=True):
+    assets={a["id"]:a for a in m["assets"]};parts=[];rows=[];last=start
+    for c in sorted(m["clips"],key=lambda row:row["start"]):
+        if not active(c) or c["track"]!=track or not within(c,start,end):continue
+        a=assets[c["asset"]]
+        if strict:
+            require(a.get("tokens"),"元の音楽トークンがありません。音声化のみは選べません。")
+            require(c["start"]<=last+.0001,"トークンのない隙間を含む範囲です")
+        elif c["start"]>last+.04:
+            parts=[];rows=[]
+        if not a.get("tokens"):
+            parts=[];rows=[];last=c["end"];continue
+        codes=mmake.read_codes(mmake.media_path(folder,a["tokens"],".json"))
+        t0=max(start,c["start"],last); t1=min(end,c["end"])
+        if t0>=t1:continue
+        rate=25*a.get("tokenDuration",a["duration"])/a["duration"]
+        i=max(0,round(_source(c,t0)*rate))
+        j=min(len(codes),round(_source(c,t1)*rate))
+        if strict:require(j>i and _source(c,t1)*rate<=len(codes)+1,"トークンのない区間があります")
+        if j>i:
+            parts.extend(codes[i:j])
+            rows.append(dict(asset=a["id"],begin=i,end=j,fromTime=t0,toTime=t1))
+        last=t1
+    if strict:require(last>=end-.0001 and parts,"対象全体の音楽トークンが必要です")
+    elif last<end-.04:return [],[]
+    return parts,rows
+
+def prepare(m,folder,q):
+    mmake.check_model(m)
+    start,end,track,method=q["start"],q["end"],q["track"],q["method"]
+    require(method in ("ar","dit"),"再生成方法を確認してください")
+    require(mmake.number(start) and mmake.number(end) and 0<=start<end<=m["duration"]+.00001 and
+             .07999<=end-start<=600,"再生成は0.08〜600秒の範囲です")
+    t=next((t for t in m["tracks"] if t["id"]==track),None)
+    require(t and t.get("kind")!="drums","演奏トラックを選んでください")
+    cuts=[c for c in m["clips"] if c["track"]==track and active(c) and within(c,start,end)]
+    require(cuts and not any(c.get("locked") for c in cuts),"固定された区間を外し、演奏のある範囲を選んでください")
+    active_prompts=[p for p in m["prompts"] if p["track"]==track and active(p)]
+    def prompt_at(sec):
+        return next((p for p in reversed(active_prompts) if p["start"]<=sec<p["end"]),{})
+    initial=prompt_at(start+.000001)
+    seed=int(q.get("seed",0))
+    require(0<=seed<=4294967295,"seed の範囲を確認してください")
+    # Only an explicitly provided first-row override can replace a stored caption.
+    # DiT-only takes inherit the actual performance, never an unused AR edit.
+    def resolve(p,role,first):
+        if role=="ar" and method=="dit":return p.get("ar","")
+        value=(q.get(role) if first else None) or p.get("draft"+role.title()) or p.get(role)
+        if value is None and role=="ar":value=m["plan"].get("prompt","")
+        if not value and role=="dit":value=p.get("ar") or q.get("ar")
+        require(isinstance(value,str) and 0<len(value.strip())<=4096,"演奏・音声化のプロンプトが必要です")
+        return value.strip()
+    ar=resolve(initial,"ar",True)
+    dit=resolve(initial,"dit",True)
+    bars=float(curve_value(m,track,"history",start,q.get("history",4)))
+    require(0<=bars<=32,"参照履歴は0〜32小節です")
+    bar=bar_seconds(m["meter"],m["bpm"])
+    length=max(2,round(25*(end-start)))
+    frozen=None;sources=[]
+    if method=="dit":
+        frozen,sources=selected_codes(m,folder,track,start,end)
+        length=len(frozen)
+    require(2<=length<=15000,"対象の長さが音声化の範囲を超えます")
+    past,history=selected_codes(m,folder,track,max(0,start-bars*bar),start,False) if bars else ([],[])
+    keep=min(15000-length,round(25*bar*bars))
+    # A stretched phrase can contain more IDs than the permitted prefix.
+    # Trim the displayed references to the actual IDs sent to ACE as well.
+    cut=max(0,len(past)-keep)
+    past=past[cut:]
+    while cut and history:
+        ref=history[0]
+        n=ref["end"]-ref["begin"]
+        if cut>=n:
+            history.pop(0)
+            cut-=n
+        else:
+            ref["fromTime"]+=(ref["toTime"]-ref["fromTime"])*cut/n
+            ref["begin"]+=cut
+            break
+    prior=prompt_at(start-.0001).get("ar") or initial.get("ar",ar)
+    alpha=float(q.get("alpha",0))
+    require(0<=alpha<=1,"α は 0〜1 です")
+    schedule=[]
+    audio=[]
+    applied=[]
+    boundaries=sorted({start,end,*[p["start"] for p in active_prompts if start<p["start"]<end]})
+    def position(rows,sec):
+        # Preserve the actual token positions of stretched clips in both ranges.
+        return sum(max(0,min(s["end"]-s["begin"],round((s["end"]-s["begin"])*
+                   (sec-s["fromTime"])/(s["toTime"]-s["fromTime"])))) for s in rows)
+    def offset(sec):
+        return position(sources,sec) if method=="dit" else round((sec-start)*25)
+    if past:
+        beginning=history[0]["fromTime"]
+        points=sorted({beginning,*[p["start"] for p in active_prompts if beginning<p["start"]<start]})
+        for point in points:
+            ix=position(history,point)
+            if ix>=len(past):break
+            old=prompt_at(point+.000001)
+            tone=old.get("dit") or dit
+            if audio and audio[-1]["index"]==ix:audio.pop()
+            if not audio or audio[-1]["dit"]!=tone:
+                audio.append(dict(index=ix,dit=tone))
+    for i,(a,b) in enumerate(zip(boundaries,boundaries[1:])):
+        p=prompt_at(a+.000001) or initial
+        caption=resolve(p,"ar",not i)
+        tone=resolve(p,"dit",not i)
+        ix=offset(a)
+        require(ix<offset(b) and ix<length,"区間が短すぎます。25 Hz の境界を確認してください")
+        lead=p.get("leadBars",0) if a==p.get("start") else 0
+        switch=round(((p.get("targetSeconds",a) if abs(p.get("targetSeconds",a)-a)<.021 else a)-start-lead*bar)*25)
+        if not lead or switch<0 or not i or switch<=schedule[-1]["index"]:
+            lead=0
+            switch=ix
+        change=not schedule or caption!=schedule[-1]["ar"]
+        if change:schedule.append(dict(index=switch,ar=caption))
+        if not audio or audio[-1]["dit"]!=tone or change:
+            audio.append(dict(index=len(past)+ix,dit=tone))
+        item={k:p[k] for k in ("section","instrument","aiAr","aiDit","cue","alpha","alphaSeconds","songAr","songDit") if k in p}
+        source=p.get("draftSource",p.get("sourcePrompt"))
+        if source and source.strip():item["sourcePrompt"]=source.strip()
+        item.update(start=a,end=b,ar=caption,dit=tone,leadBars=lead,switchAt=start+switch/25,
+                    target=a,history=bars)
+        if method=="dit":
+            for k in ("switchAt","leadBars","target","targetSeconds","targetToken","switchToken","correctionStop"):
+                if k in p:item[k]=p[k]
+        for role in ("Ar","Dit"):
+            lock="lock"+role
+            override=q.get(role.lower()) if not i else None
+            used=role=="Dit" or method=="ar"
+            if used and p.get("draftAuto"+role) and p.get("draft"+role)==item[role.lower()]:
+                item["ai"+role]=item[role.lower()]
+                # Each caption keeps its own brief. A DiT-only take inherits the prior AR.
+                if not t.get("overdub") and "editedPrompt" in m["plan"]:
+                    item["song"+role]=m["plan"]["editedPrompt"]
+                else:
+                    item.pop("song"+role,None)
+            lock_state=p.get("draftLock"+role,p.get(lock,False)) if used else p.get(lock,False)
+            if used and override and override!=(p.get("draft"+role) or p.get(role)):
+                lock_state=True
+            item[lock]=lock_state
+        applied.append(item)
+    score=""
+    if start==0 and abs(end-m["duration"])<.00001:
+        score=next((a.get("score","") for a in m["assets"] if a["id"]==initial.get("asset")),"")
+    curve=_curves(m,track).get("alpha")
+    # Keep the automation snapshot on DiT-only takes too. Only AR samples from it.
+    if curve:
+        times=np.round(start+np.arange(length)/25,9)
+        values=np.interp(times,*curve)
+        if q.get("overrideAlpha") is not None:
+            # A direct project command can change the pulse strength on this take only.
+            values=np.where(values>0,alpha,0.) if np.any(values>0) else np.where(np.arange(length)<25,alpha,0.)
+        wt=np.clip(values,0,1).tolist()
+    else:
+        wt=[alpha if i<25 else 0. for i in range(length)]
+    fade_sec=float(q.get("fade",.055))
+    require(math.isfinite(fade_sec) and 0<=fade_sec<=2,"接続の長さを確認してください")
+    return dict(ditSchedule=audio,applied=applied,score=score,method=method,track=track,start=start,end=end,bpm=m["bpm"],meter=m["meter"],key=m.get("key") or "C major",
+         seed=seed,ar=ar,dit=dit,ditSeed=int(q.get("ditSeed",seed)),previous=prior,length=length,duration=(len(past)+length)/25,
+         frozen=frozen,sourceRanges=sources,past=past,context=history,schedule=schedule,weights=wt,alpha=alpha,history=bars,
+         fade=min(fade_sec,(end-start)/2))
+
+def _partition(m,key,track,start,end,group,original,applied_roles=()):
+    changed=[]
+    for c in m[key]:
+        if c.get("track")!=track or not within(c,start,end) or (not active(c) and c.get("takeGroup")!=group):
+            changed.append(c);continue
+        if c["start"]<start-1e-7:changed.append(trim(c,c["start"],start))
+        if c["end"]>end+1e-7:changed.append(trim(c,end,c["end"]))
+        piece=trim(c,max(c["start"],start),min(c["end"],end))
+        if key=="prompts" and active(c):
+            piece.pop("draftSource",None)
+            for role in applied_roles:
+                piece.pop("draft"+role,None)
+                piece.pop("draftLock"+role,None)
+                piece.pop("draftAuto"+role,None)
+            if piece.get("draftAutoAr") and not piece.get("draftLockAr"):
+                # An unused AR preview belongs to the discarded draft brief, never to take A.
+                for k in ("draftAr","draftLockAr","draftAutoAr"):piece.pop(k,None)
+        piece.update(takeGroup=group,take=c["take"] if c.get("takeGroup")==group and c.get("take") else original,active=False)
+        changed.append(piece)
+    m[key]=changed
+
+def _ref(m,a,b):
+    return [c for c in m["clips"] if c.get("takeGroup") and within(c,a,b) and active(c)]
+
+def accept(model,folder,req,stage,*,whole_song=False):
+    m=deepcopy(model)
+    total=mmake.read_codes(stage/"codes.json")
+    require(total[:len(req["past"])]==req["past"],"参照トークンが一致しません")
+    generated=total[len(req["past"]):]
+    require(len(generated)==req["length"] and (req["method"]!="dit" or generated==req["frozen"]),"固定トークンが変わりました")
+    raw=np.fromfile(stage/"render.f32","<f4").reshape(-1,2)
+    require(len(raw)==len(total)*1920,"サンプル数が合いません")
+    start,end,track=req["start"],req["end"],req["track"]
+    n=frame(end)-frame(start)
+    y=fit(raw[len(req["past"])*1920:],n).copy()
+    bed=render_track(dict(model,automation=[]),folder,dict(id=track,gain=0))[frame(start):frame(end)]
+    level=lambda a:math.sqrt(float(np.mean(a*a)))
+    ratio=max(.1,min(4,level(bed)/max(.00001,level(y)))) if level(bed)>.0001 else 1
+    f=req["fade"]
+    blend=np.ones((n,1),dtype=np.float32)
+    fade(blend,f if start>0 else 0,f if end<m["duration"] else 0)
+    edited=bed+(y*ratio-bed)*blend
+    # Keep lossless references for both the exact generated take and the overdub.
+    aid="take-"+_id()
+    tokenfile="tokens/"+aid+".json"
+    dest=mmake.media_path(folder,tokenfile,".json")
+    dest.parent.mkdir(exist_ok=True,parents=True)
+    mmake.write_json(dest,dict(rate=25,codes=generated))
+    wav="takes/"+aid+".wav"
+    write(mmake.media_path(folder,wav),edited)
+    full=aid+"-raw"
+    true_path="takes/"+full+".wav"
+    write(mmake.media_path(folder,true_path),raw)
+    raw_tokens="tokens/"+full+".json"
+    mmake.write_json(mmake.media_path(folder,raw_tokens,".json"),dict(rate=25,codes=total))
+    data=mmake.read_json(stage/"result.json")
+    if data.get("ditSchedule") is not None:
+        require(data["ditSchedule"]==req["ditSchedule"],"音声化の区間指示が一致しません")
+    meta=dict(ditSchedule=req["ditSchedule"],schedule=req["schedule"],score=req.get("score",""),
+              windows=data.get("windows",[]),seed=req["seed"],ditSeed=req["ditSeed"],prompt=req["ar"],dit=req["dit"],**ACE_MODEL,
+              settings=data.get("options"),condition=data.get("condition"))
+    m["assets"].append(dict(**meta,id=full,wav=true_path,duration=len(total)/25,tokens=raw_tokens))
+    m["assets"].append(dict(**meta,id=aid,wav=wav,duration=n/SR,tokens=tokenfile,sourceAsset=full,
+                            sourceIn=len(req["past"])/25,sourceOut=len(total)/25,tokenDuration=len(generated)/25))
+    rows=[c for c in _ref(model,start,end) if c["track"]==track]
+    group=rows[0]["takeGroup"] if rows and all(c["takeGroup"]==rows[0]["takeGroup"] for c in rows) else None
+    if group:
+        span=[c for c in model["clips"] if c.get("takeGroup")==group]
+        if abs(min(c["start"] for c in span)-start)>.00001 or abs(max(c["end"] for c in span)-end)>.00001:group=None
+    group=group or _id()
+    # Applied edits belong to the new take. A must still show its own actual inputs.
+    roles=("Ar","Dit") if req["method"]=="ar" else ("Dit",)
+    for k in ("clips","prompts"):_partition(m,k,track,start,end,group,"A",roles)
+    taken={c.get("take") for c in m["clips"] if c.get("takeGroup")==group}
+    take=next((chr(i) for i in range(66,91) if chr(i) not in taken),f"T{len(taken)+1}")
+    span=dict(track=track,start=start,end=end,takeGroup=group,take=take,active=True)
+    m["clips"].append(dict(**span,**{"in":0,"out":n/SR},asset=aid,id=_id(),gain=0,fadeIn=0,fadeOut=0,locked=False))
+    for row in req["applied"]:
+        m["prompts"].append({**span,**row,"id":_id(),"asset":aid,"seed":req["seed"]})
+    if whole_song:
+        # All stems are remixed together after the final run. Keep the old take media.
+        m.pop("regionLock",None)
+    else:
+        # Preserve the previous mix outside the selected interval, including long effect tails.
+        oldmaster=mmake.media_path(folder,model["master"])
+        frozen=m.get("_rendered")==signature(model) and oldmaster.exists() and (
+            not m.get("_renderedHash") or sha(oldmaster)==m["_renderedHash"])
+        original=read(oldmaster) if frozen else mix(model,folder)
+        base=aid+"-before"; path="takes/"+base+".wav"
+        write(mmake.media_path(folder,path),original)
+        m["assets"].append(dict(id=base,wav=path,duration=len(original)/SR,kind="previous-mix"))
+        if m.get("mode")!="continuous":m["mode"]="arrangement"
+        m["regionLock"]={"master":base,"start":start,"end":end,"signature":signature(m)}
+    m["history"].append(dict(**span,action="regenerate",method=req["method"],asset=aid,seed=req["seed"],
+        ditSeed=req["ditSeed"],ar=req["ar"],dit=req["dit"],sourceRanges=req["sourceRanges"],reference=req["context"],
+        prompts=deepcopy(req["applied"]),ditSchedule=req["ditSchedule"],schedule=req["schedule"],
+        contextTokens=len(req["past"]),alpha=req["alpha"],fade=f,gainRatio=ratio,
+        tokenHash=hashlib.sha256(np.asarray(generated,"<i4").tobytes()).hexdigest(),timestamp=int(time.time())))
+    if whole_song:m["history"][-1]["wholeSong"]=True
+    else:m["history"][-1]["sourceMaster"]=base
+    return m

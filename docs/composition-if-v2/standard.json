@@ -1,0 +1,13 @@
+{
+  "composition_mode": "standard",
+  "prompt": "On a rain-washed station platform, someone waves goodbye. A moment later a friend waves back through the window of the departing train. Write a short film cue for grand piano and acoustic drums alone, capturing the relief that softens the sadness of parting. Keep the piano close and prominent, with rounded attacks and a short, natural room decay. No vocals or train sound effects. Open on solo piano with two calls and leave space for an answer. In the middle only, add eighth notes on a closed hi-hat and dry rim clicks as the piano moves the call up an octave. Cut the drums cleanly. Return the call to its original register and answer softly in the left hand's middle register.",
+  "bpm": 120,
+  "meter": "4/4",
+  "keyscale": "D minor",
+  "plan": {
+    "theme": "The call rises through three notes. Play the first two short and buoyant, then sustain the third. The answer descends through three notes in the same rhythm.",
+    "harmony": "Stay in D minor with a brief glimpse of F major in the middle. Leave the call unresolved and save the first full resolution to the tonic for the answer.",
+    "ending": "On the downbeat of the last bar, play a single soft chord over a low D. Slowly release the sustain pedal and let the sound die away without another attack."
+  },
+  "duration": 24
+}

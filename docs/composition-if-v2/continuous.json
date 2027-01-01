@@ -1,0 +1,30 @@
+{
+  "composition_mode": "continuous",
+  "prompt": "On a rain-washed station platform, someone waves goodbye. A moment later a friend waves back through the window of the departing train. Write a short film cue for grand piano and acoustic drums alone, capturing the relief that softens the sadness of parting. Keep the piano close and prominent, with rounded attacks and a short, natural room decay. No vocals or train sound effects.",
+  "bpm": 120,
+  "meter": "4/4",
+  "keyscale": "D minor",
+  "plan": {
+    "theme": "The call rises through three notes. Play the first two short and buoyant, then sustain the third. The answer descends through three notes in the same rhythm.",
+    "harmony": "Stay in D minor with a brief glimpse of F major in the middle. Leave the call unresolved and save the first full resolution to the tonic for the answer.",
+    "ending": "On the downbeat of the last bar, play a single soft chord over a low D. Slowly release the sustain pedal and let the sound die away without another attack."
+  },
+  "structure": [
+    {
+      "name": "Intro",
+      "bars": 4,
+      "cue": "Solo piano. Play the three-note call twice in the upper middle register of the right hand. Add only soft, single bass notes in the left hand. Make the second call a little quieter and leave the last beat empty, waiting for a reply."
+    },
+    {
+      "name": "Build",
+      "bars": 4,
+      "cue": "Enter with a kick on beat one. Closed hi-hat eighths and rim clicks on beats two and four suggest the roll of wheels. Raise the piano call an octave over flowing left-hand arpeggios. In the last bar, stop the drums on the kick on beat three. Both players rest on beat four."
+    },
+    {
+      "name": "Reprise",
+      "bars": 4,
+      "variation_of": "Intro",
+      "cue": "Return to solo piano. Play the original right-hand call once at its opening pitch and rhythm. Wait one beat, then answer with three descending notes in the left hand's middle register. Keep the right hand silent during the answer and bring both hands together for the final chord."
+    }
+  ]
+}
