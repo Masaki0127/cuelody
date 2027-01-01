@@ -234,7 +234,14 @@ class Service:
                 info = {}
             state = info.get("readiness", "接続待ち")
             if state == "failed":
-                raise RuntimeError("ACE の読み込み失敗。ace/songs/logs と ace/config/acemusic/service.log を確認してください。")
+                failure = info.get("failure")
+                cause = failure.get("cause") if isinstance(failure, dict) else None
+                reason = " ".join(cause.split())[:400] if isinstance(cause, str) else ""
+                detail = f"{reason}　" if reason else ""
+                raise RuntimeError(f"ACE の読み込み失敗。{detail}ace/songs/logs と ace/config/acemusic/service.log を確認してください。")
+            smaller = info.get("smaller")
+            if state == "warming" and isinstance(smaller, dict) and smaller.get("retrying"):
+                state = "ACE がメモリ消費を抑えた設定で再起動中"
             if state == "ready":
                 if not busy(info):
                     self.check()

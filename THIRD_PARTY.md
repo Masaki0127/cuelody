@@ -6,7 +6,7 @@
 
 | 対象 | 条件 |
 |---|---|
-| ACE Music v1 Flash のコードと CLI（v0.4.3） | [Apache-2.0](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.3/LICENSE) |
+| ACE Music v1 Flash のコードと CLI（v0.4.4） | [Apache-2.0](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.4/LICENSE) |
 | ACE Music v1 Flash の重み | [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/24af681c6be59f85cca8213a898de2e0b854ea04/LICENSE)（TimeDomain, Inc.） |
 
 重みの規約は MIT とは異なります。利用や改変版の公開の前に全文を確認してください。特に関係する条件の要約です。

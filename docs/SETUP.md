@@ -84,7 +84,7 @@ uv run engine/setup.py --agents none
 
 ## 4. ACE Music
 
-作曲と再生成に使います。編集だけなら不要です。
+作曲と再生成に ACE Music v1 Flash v0.4.4 を使います。編集だけなら不要です。[固定した版と配布元](../engine/ACE.md)を確認できます。
 
 ```powershell
 uv run engine/setup_ace.py
@@ -175,6 +175,8 @@ npm.cmd test
 cuelody status
 ```
 
+ACE Music のサービスが待機中なら、更新前に `cuelody stop --wait` で停止してください。
+
 ```powershell
 git pull
 ```
@@ -183,7 +185,13 @@ git pull
 uv run engine/setup.py
 ```
 
-ACE Music の版が変わったときは `uv run engine/setup_ace.py`、Editor が変わったときは手順5も実行します。
+作曲や再生成に使う ACE Music の版が変わったときは、次のコマンドで専用環境も更新します。Editor が変わったときは手順5も実行します。
+
+```powershell
+uv run engine/setup_ace.py
+```
+
+v0.4.3 から v0.4.4 へは、既存の重みを照合して再利用します。CLI と Python パッケージを一緒に更新してください。途中で止まった場合は同じコマンドで再開できます。既存の CLI がどちらの公式配布物とも一致しないときは上書きを中止します。
 
 ## 8. 登録の解除と削除
 

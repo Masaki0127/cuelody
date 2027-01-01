@@ -62,7 +62,7 @@ cuelody inspect .\flute.aim --wait
 ~~~json
 {
   "track":"keys", "start":15.0, "end":18.0, "method":"ar", "history":4,
-  "seed":2014, "fade":0.055,
+  "seed":2014, "fade":0.055, "keep_score":false,
   "ar":"An original lower-register piano answer with broad intervals. No drums or vocals.",
   "dit":"Warm acoustic piano with clear left-hand attacks, natural short room, no percussion."
 }
@@ -76,9 +76,45 @@ cuelody inspect .\take-B.aim --wait
 
 method=ar は指定トラックの演奏履歴と区間ごとの指示を使います。method=dit は演奏トークンを変更せず DiT だけを再実行します。前の音を参照するときも選択範囲だけを採用します。固定された音声クリップは対象から外します。
 
+`method="ar"` の `keep_score` は任意の真偽値です。Editor は楽譜を使えるときに初期値をオンにします。
+
+|指定|演奏を生成するときの参照|
+|---|---|
+|`true`|元の ABC 全体、生成時の調と曲の長さ、曲頭からの演奏。使えない場合は理由付きのエラー。|
+|`false`|楽譜を使わず直前の演奏だけを参照。旋律も変えるときに指定。|
+|省略|従来どおり、選択が曲全体のときだけ先頭の指示に対応する素材の楽譜を参照。|
+
+楽譜とトークンを持つ同じトラックの素材が、元の位置と速さで選択全体を覆っている必要があります。未採用のテイクも候補です。曲のテンポ・拍子は ABC の先頭に合わせ、曲頭から選択直前まで採用中の演奏トークンが途切れていないことを確認します。楽譜の途中で拍子が変わっても、そのまま全体を渡します。`history` は音声化で参照する直前の小節数です。楽譜を使わない場合は演奏にも同じ小節数を適用します。
+
+どちらの方法も、選択直後にトークンが連続していれば最大256フレームを採用中の指示で音声化し、その部分を破棄します。追加の指定は不要です。選択外のマスターは保持します。音声化のみでは `keep_score` を省略してください。
+
+楽譜を使ったテイクは素材に `score`、楽譜上の開始秒 `scoreStart`、元のプランの秒数 `scoreDuration` を保存します。生成履歴の `keepScore` で使用の有無、`arContextTokens` と `contextTokens` で演奏の参照数の内訳、`followingTokens` で後続の参照数を確認できます。これらの追加項目は任意で、形式は引き続き .aim v2 です。
+
 prompts.json の各行はトラックと区間の実際の ar / dit、固定状態 lockAr / lockDit、テイクを持ちます。draftAr / draftDit と draftLockAr / draftLockDit は未適用の編集です。先行があるときも行の start は目標時刻で、演奏の切替は switchAt に記録します。複数区間にまたがる変更では必要な各行の下書きを編集し、単一の文で上書きしないでください。クリップとプロンプトの takeGroup、take、active を一致させます。
 
 Editor の「元プロンプト」はテイクごとの sourcePrompt、編集途中の文は draftSource です。draftAutoAr / draftAutoDit は、その原文から ACE が提案した下書きの印です。Editor は再生成の実行前に必要な指示を提案し、既存の regenerate 処理へ渡します。CLI の regenerate では従来どおり演奏と音声化の指示を指定します。
+
+## 楽譜を使ったカバーの試聴実験
+
+[compare_cover.py](../tools/compare_cover.py) は、楽譜が使える区間の演奏を別の編成で試すための比較用ツールです。Editor の標準動作は変わりません。元の .aim は読み取り専用で開き、選択範囲だけを差し替えた曲全体の WAV と、同名の測定記録 JSON を新規に保存します。選択外の波形が元のマスターと一致しない場合は出力しません。
+
+リポジトリの直下で、同じ楽譜・指示・シードを使って比較します。下の例は `song.aim` の12〜20秒を変更し、スタイル参照には別の演奏 `guitar.aim` の2秒目から最大20秒を使います。
+
+~~~powershell
+$python = "$env:LOCALAPPDATA\Cuelody\env\Scripts\python.exe"
+$common = @('--start','12','--end','20','--seed','1103','--ar','Electric guitar plays the main melody over bass and drums.','--dit','Clear guitar pick attacks, warm bass, tight drums.')
+& $python -B -X utf8 tools/compare_cover.py song.aim baseline.wav @common --baseline
+& $python -B -X utf8 tools/compare_cover.py song.aim cover.wav @common
+& $python -B -X utf8 tools/compare_cover.py song.aim styled.wav @common --style guitar.aim --style-start 2
+~~~
+
+- `--baseline` は「メロディとコードを保つ」と同じく、元の曲頭から選択直前までの演奏を参照します。
+- カバーは元の楽譜全体、調、プランの長さを渡し、新しい指示で曲頭から選択の終わりまで演奏を生成します。採用するのは選択区間のトークンだけです。曲の後半を選ぶほど、演奏の生成に時間がかかります。
+- `--style` は参照曲の演奏トークンを ACE のスタイル参照欄に加えます。自分の .aim や 25 Hz のトークン JSON が使えます。WAV からの変換は行いません。対象と参照元のトラック ID はそれぞれ `--track` と `--style-track` で指定でき、既定はどちらも `main` です。
+
+比較には演奏の指示が1つで α が 0 の区間を選びます。音声化と境目の処理は3方式で共通です。楽譜に沿う度合いと楽器の変わり方は、シードをそろえて試聴してください。
+
+直前の音色が強く残る場合は、カバーのコマンドに `--cover-lead` を加えると、音声化の直前部分も新しい演奏と指示に替えて試せます。選択開始時の音色差が大きくなる可能性があります。前後の参照部分はどちらも書き出した曲に含めません。
 
 ## MCP と API
 

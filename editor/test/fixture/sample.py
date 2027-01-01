@@ -18,7 +18,8 @@ def create(dest):
         y=np.sin(2*np.pi*322*x)*.12
         mm_render.write(folder/"audio/stem.wav",np.stack([y,y],axis=1))
         mm_render.write(folder/"drums/kick.wav",np.stack([y[:2400],y[:2400]],axis=1))
-        m["assets"]=[dict(id="test",wav="audio/stem.wav",tokens="tokens/test.json",duration=43.2),
+        m["assets"]=[dict(id="test",wav="audio/stem.wav",tokens="tokens/test.json",duration=43.2,
+                          score="M:4/4\nL:1/16\nQ:1/4=200\nK:C\nV: Ins\n"+"E16|"*36),
                      dict(id="kick",wav="drums/kick.wav",duration=.05)]
         cues=["","Introduce a quiet high motif.","Build to a bright peak.","Let the bass fade away.",""]
         for i,(a,b) in enumerate(zip([0,7.2,14.4,21.6,31.2],[7.2,14.4,21.6,31.2,43.2])):

@@ -5,9 +5,58 @@ import tempfile
 import time
 import unittest
 from unittest.mock import MagicMock, patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ace_worker as w
+import setup_ace
+from mm_util import sha
+
+
+class InstallCLI(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.exe = root / "acemusic.exe"
+        self.archive = root / "release.zip"
+        with zipfile.ZipFile(self.archive, "w") as z:
+            z.writestr("bin/acemusic.exe", b"current")
+        self.exe.write_bytes(b"current")
+        current = sha(self.exe)
+        self.exe.write_bytes(b"previous")
+        pin = patch.multiple(setup_ace, ACE=root, ROOT=root, CLI_SHA_043=sha(self.exe),
+                             ACE_CLI_SHA=current, fetch=MagicMock(return_value=self.archive))
+        pin.start()
+        self.addCleanup(pin.stop)
+
+    def test_new_or_upgrade_and_repeat(self):
+        for fresh in (False, True):
+            with self.subTest(fresh=fresh):
+                if fresh:
+                    self.exe.unlink()
+                    with zipfile.ZipFile(self.archive, "w") as z:
+                        z.writestr("acemusic.exe", b"current")
+                setup_ace.fetch.reset_mock()
+                setup_ace.command_line()
+                setup_ace.command_line()
+                self.assertEqual(self.exe.read_bytes(), b"current")
+                setup_ace.fetch.assert_called_once()
+
+    def test_foreign_binary_is_not_replaced(self):
+        self.exe.write_bytes(b"unrecognized")
+        with self.assertRaisesRegex(ValueError, "上書きしません"):
+            setup_ace.command_line()
+        setup_ace.fetch.assert_not_called()
+        self.assertEqual(self.exe.read_bytes(), b"unrecognized")
+
+    def test_wrong_extracted_hash_keeps_previous(self):
+        with zipfile.ZipFile(self.archive, "w") as z:
+            z.writestr("acemusic.exe", b"wrong")
+        with self.assertRaisesRegex(ValueError, "展開"):
+            setup_ace.command_line()
+        self.assertEqual(self.exe.read_bytes(), b"previous")
+        self.assertFalse(list(self.exe.parent.glob("*.partial")))
 
 
 class Contracts(unittest.TestCase):
@@ -59,6 +108,14 @@ class Contracts(unittest.TestCase):
     def test_readiness_failure(self):
         with patch.object(w, "endpoint", return_value={"readiness":"failed"}):
             self.assertRaises(RuntimeError, self.s.wait_ready, time.monotonic()+2)
+
+    def test_smaller_retry_and_failure_cause(self):
+        with patch.object(w, "endpoint", side_effect=[
+                {"readiness":"warming", "smaller":{"retrying":True}},
+                {"readiness":"failed", "failure":{"kind":"graphics", "cause":"GPU out of memory"}}]):
+            with self.assertRaisesRegex(RuntimeError, "GPU out of memory"):
+                self.s.wait_ready(time.monotonic()+2)
+        self.assertIn("再起動中", self.events[0][1]["stage"])
 
     def test_generate_input_and_reuse(self):
         self.s.wait_ready = MagicMock(return_value=True)

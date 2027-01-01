@@ -123,7 +123,7 @@ def worker(stage,folder,q,notify,*,poll=None):
         raise RuntimeError("ACE 推論エラー " + " ".join(list(lines)[-2:]))
 
 def generate_take(model,folder,q,notify):
-    req=mm_takes.prepare(model,folder,q)
+    req=mm_takes.prepare(model,folder,q,include_following=True)
     with tempfile.TemporaryDirectory(prefix="mmake-take-") as td:
         stage=Path(td)
         mmake.write_json(stage/"request.json",req)

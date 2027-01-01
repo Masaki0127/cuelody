@@ -1,0 +1,66 @@
+{
+  "selection": {"track":"main","start":0.8,"end":1.6},
+  "project": {
+    "duration":2,"bpm":120,"meter":"4/4",
+    "assets":[
+      {"id":"original","duration":2,"tokens":"tokens/codes.json","score":"X:1\nM:4/4\nL:1/16\nQ:1/4=120\nK:Dm\n\"Dm\"d16|\nM:9/8\n\"Gm\"g18|"},
+      {"id":"take","duration":1,"tokens":"tokens/codes.json","scoreStart":0.6,"scoreDuration":48,"score":"M:4/4\nL:1/16\nQ:120\nK:Dm\nd16|"},
+      {"id":"plain","duration":2,"tokens":"tokens/codes.json"},
+      {"id":"wav","duration":2},
+      {"id":"noTokens","duration":2,"score":"M:4/4\nL:1/16\nQ:120\nK:Dm\nd16|"},
+      {"id":"broken","duration":2,"tokens":"tokens/codes.json","score":"M:4/4\nK:Dm\nd16|"}
+    ],
+    "clips":[{"track":"main","asset":"original","start":0,"end":2,"in":0,"out":2}]
+  },
+  "cases":[
+    {"name":"meter changes later","patch":{},"reason":""},
+    {"name":"tempo","patch":{"bpm":121},"reason":"曲のテンポまたは拍子が楽譜の先頭と異なります。"},
+    {"name":"meter","patch":{"meter":"3/4"},"reason":"曲のテンポまたは拍子が楽譜の先頭と異なります。"},
+    {"name":"split","patch":{"clips":[
+      {"track":"main","asset":"original","start":1,"end":2,"in":1,"out":2},
+      {"track":"main","asset":"original","start":0,"end":1,"in":0,"out":1}
+    ]},"reason":""},
+    {"name":"inactive score","patch":{"clips":[
+      {"track":"main","asset":"original","start":0,"end":2,"in":0,"out":2,"active":false},
+      {"track":"main","asset":"plain","start":0,"end":2,"in":0,"out":2}
+    ]},"reason":""},
+    {"name":"retake","patch":{"clips":[
+      {"track":"main","asset":"plain","start":0,"end":0.6,"in":0,"out":0.6},
+      {"track":"main","asset":"take","start":0.6,"end":1.6,"in":0,"out":1}
+    ]},"reason":""},
+    {"name":"wrong track","patch":{"clips":[
+      {"track":"other","asset":"original","start":0,"end":2,"in":0,"out":2},
+      {"track":"main","asset":"plain","start":0,"end":2,"in":0,"out":2}
+    ]},"reason":"選択範囲全体に対応する楽譜と演奏トークンがありません。"},
+    {"name":"partial coverage","patch":{"clips":[
+      {"track":"main","asset":"original","start":0,"end":1.5,"in":0,"out":1.5}
+    ]},"reason":"選択範囲全体に対応する楽譜と演奏トークンがありません。"},
+    {"name":"missing tokens","patch":{"clips":[
+      {"track":"main","asset":"noTokens","start":0,"end":2,"in":0,"out":2}
+    ]},"reason":"選択範囲全体に対応する楽譜と演奏トークンがありません。"},
+    {"name":"moved","patch":{"clips":[
+      {"track":"main","asset":"original","start":0.2,"end":2,"in":0,"out":1.8}
+    ]},"reason":"移動・複製・伸縮した演奏は楽譜と位置が合いません。"},
+    {"name":"copy","patch":{"clips":[
+      {"track":"main","asset":"original","start":0,"end":0.8,"in":0,"out":0.8},
+      {"track":"main","asset":"original","start":0.8,"end":1.6,"in":0,"out":0.8}
+    ]},"reason":"移動・複製・伸縮した演奏は楽譜と位置が合いません。"},
+    {"name":"stretch","patch":{"clips":[
+      {"track":"main","asset":"original","start":0,"end":2,"in":0,"out":1}
+    ]},"reason":"移動・複製・伸縮した演奏は楽譜と位置が合いません。"},
+    {"name":"gap before start","patch":{"clips":[
+      {"track":"main","asset":"original","start":0.02,"end":2,"in":0.02,"out":2}
+    ]},"reason":"曲の頭から選択範囲までの演奏トークンが途切れています。"},
+    {"name":"muted prefix","patch":{"clips":[
+      {"track":"main","asset":"original","start":0,"end":0.4,"in":0,"out":0.4,"mute":true},
+      {"track":"main","asset":"original","start":0.4,"end":2,"in":0.4,"out":2}
+    ]},"reason":"曲の頭から選択範囲までの演奏トークンが途切れています。"},
+    {"name":"WAV before start","patch":{"clips":[
+      {"track":"main","asset":"wav","start":0,"end":0.4,"in":0,"out":0.4},
+      {"track":"main","asset":"original","start":0.4,"end":2,"in":0.4,"out":2}
+    ]},"reason":"曲の頭から選択範囲までの演奏トークンが途切れています。"},
+    {"name":"unreadable score","patch":{"clips":[
+      {"track":"main","asset":"broken","start":0,"end":2,"in":0,"out":2}
+    ]},"reason":"元の楽譜の先頭を読み取れません。"}
+  ]
+}

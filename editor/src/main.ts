@@ -161,10 +161,11 @@ function compose(o:Compose){
     drum_mode:o.drum_mode,keyscale:o.keyscale,ending_mode:o.ending_mode??'natural'}
 }
 function regen(j:Job){
-  const {track,start,end,method,seed,ar,dit,history,alpha,fade}=j
+  const {track,start,end,method,seed,ar,dit,history,alpha,fade,keep_score}=j
   if(!['ar','dit'].includes(method)||![start,end,seed,history,alpha,fade].every(Number.isFinite)||
+    (keep_score!==undefined&&typeof keep_score!=='boolean')||
     ![track,ar,dit].every(s=>typeof s==='string'))throw Error('生成条件が不正です。')
-  return {track,start,end,method,seed,ar,dit,history,alpha,fade}
+  return {track,start,end,method,seed,ar,dit,history,alpha,fade,keep_score}
 }
 const filter=(wav:boolean)=>wav?{name:'WAV オーディオ',extensions:['wav']}:{name:NAME+' プロジェクト',extensions:[projectExtension]}
 async function run(r:Request):Promise<Loaded|null>{

@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {scoreState} from '../src/model.ts'
 import {arrange,bar,changeClip,choose,curve,draft,instructions,mark,normalize,point,round,setContrast,setLock,shortPrompt,sourceAt,split,tokenRatio,transfer,updatePrompts,valueAt} from '../src/model.ts'
 import {applyProposals,compositionPrompt,globalPrompt,localPrompts,promptRows,promptSource,setGlobalPrompt,songPlan,songRuns,sourceDraft,takeRequests} from '../src/model.ts'
 const mk=()=>normalize({
@@ -12,6 +14,16 @@ const mk=()=>normalize({
  drums:[{id:'h',track:'d',asset:'p',kind:'kick',time:4,velocity:.75}],
  prompts:[{id:'q1',track:'t',start:0,end:4,ar:'A',seed:5},{id:'q2',track:'t',start:4,end:8,ar:'B',seed:6}],
  automation:[{track:'t',param:'gain',points:[{time:0,value:0},{time:8,value:-8}]}]
+})
+test('score availability and reasons match the engine fixtures',()=>{
+ const data=JSON.parse(readFileSync(new URL('./fixture/score-state.json',import.meta.url),'utf8'))
+ const r=data.selection
+ for(const {name,patch,reason} of data.cases){
+   assert.deepEqual(scoreState({...data.project,...patch},r.track,r),{available:!reason,reason},name)
+ }
+ const short=new Map([['original',{tokens:{codes:[0]}}]])
+ assert.match(scoreState(data.project,r.track,r,short).reason,/途切れ/)
+ assert.ok(scoreState(data.project,r.track,{start:0,end:.37}).available)
 })
 test('editable tempo, mixed meter and fractional beats',()=>{
  assert.equal(bar(mk()),2)

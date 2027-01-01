@@ -81,6 +81,8 @@ def _prepare(ws, op, options, key):
                 raise ValueError("model_file に64 MiB以内のモデルJSONを指定してください")
             q["model"] = read(file)
         if op=="regenerate":
+            if "keep_score" in q and type(q["keep_score"]) is not bool:
+                raise ValueError("keep_score は真偽値です")
             _drum_request(q)
     elif op=="new":
         opts = q.setdefault("options",{})

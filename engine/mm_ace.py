@@ -5,12 +5,16 @@ import os, sys, json, argparse, re
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from mm_util import OFFLINE, ace_env, install_root
+from mm_util import ACE_VERSION, OFFLINE, ace_env, install_root
+from mm_windows import CONTEXT, windows
 
 BASE=install_root()/"ace"
 def configure():
     if not Path(sys.executable).samefile(BASE/"rocm/Scripts/python.exe"):
         raise RuntimeError("ACE 専用環境で実行してください")
+    from importlib.metadata import version
+    if version("acemusic")!=ACE_VERSION:
+        raise RuntimeError(f"ACE Music {ACE_VERSION} が必要です。uv run engine/setup_ace.py を実行してください")
     os.environ.update(**OFFLINE,**ace_env(BASE),PYTHONDONTWRITEBYTECODE="1",ACEMUSIC_LOOP_DEPTH="2",
         ACEMUSIC_WEIGHT_BITS="4",ACEMUSIC_NANOVLLM_BITS="4")
     from acemusic.host.logging_setup import configure as logs
@@ -23,8 +27,8 @@ def text_ids(request, caption, tokenizer):
     from acemusic.lm import contract
     import yaml
     desc=dict(bpm=request["bpm"],keyscale=request["key"],timesignature=request["meter"].split("/")[0],
-              duration=request["duration"],language='unknown',caption=caption)
-    if request.get("ending"):
+              duration=request.get("planDuration",request["duration"]),language='unknown',caption=caption)
+    if request.get("ending") or "planDuration" in request:
         # Match ACE's own plan spelling for given fields. A quoted beat
         # count or a superfluous decimal is a different sequence to the LM.
         desc["timesignature"]=int(desc["timesignature"])
@@ -33,6 +37,13 @@ def text_ids(request, caption, tokenizer):
     thought='<think>\n'+yaml.safe_dump(desc,allow_unicode=True,sort_keys=True)+'</think>'
     score=request.get("score","").strip()
     text=contract.build_chat_prompt(contract.prepare_user_prompt(caption,"")+"\n\n# Reference\nnone\nuse_abc: "+str(bool(score)).lower())
+    if "styleCodes" in request:
+        # A style passage goes in ACE's reference slot, never in the performance prefix.
+        style=request["styleCodes"]
+        if (not isinstance(style,list) or not 1<=len(style)<=500 or
+                any(type(v) is not int or not 0<=v<32768 for v in style)):
+            raise ValueError("スタイル参照は最大20秒の演奏トークンです")
+        text=contract.add_style(text,style,slot=True,turn=False)
     plan=contract.replace_cot_caption(thought,caption)
     if score:
         plan+="\n<abc>\n"+score+"\n</abc>"
@@ -217,6 +228,25 @@ def make_codes(r,options,trace):
             runner.model.attach(runner.kv,runner.gdn)
             lm.close()
 
+def render_codes(codes,request):
+    """The suffix belongs to DiT only. codes.json must remain the AR output."""
+    following=request.get("following",[])
+    if not isinstance(following,list) or len(following)>CONTEXT or len(codes)<2:
+        raise ValueError("音声化の後続トークンが不正です")
+    combined=codes+following
+    if len(combined)>15000 or not all(type(v)==int and 0<=v<32768 for v in combined):
+        raise ValueError("音声化するトークンの長さまたは値が不正です")
+    return combined
+
+def output_pcm(pcm,frames,kept):
+    import numpy as np
+    if len(pcm)!=frames*1920 or not np.isfinite(pcm).all():
+        raise ValueError("ACEの出力サンプル数・音量を確認してください")
+    output=pcm[:kept*1920]
+    if float(np.max(np.abs(output)))<1e-5:
+        raise ValueError("ACEの出力サンプル数・音量を確認してください")
+    return output
+
 def run(stage,folder):
     configure()
     from acemusic.options import validate_options
@@ -236,9 +266,8 @@ def run(stage,folder):
     from acemusic.pipeline import Pipeline
     from acemusic.audio_output import committed_pcm
     from acemusic.session import Session
-    codes=json.loads((folder/"codes.json").read_text("utf8"))["codes"]
-    if not 2<=len(codes)<=15000 or not all(type(v)==int and 0<=v<32768 for v in codes):
-        raise ValueError("音声化するトークンの長さまたは値が不正です")
+    original=json.loads((folder/"codes.json").read_text("utf8"))["codes"]
+    codes=render_codes(original,r)
     if r.get("ending") and len(codes)==r.get("resumeAt") and codes==r["past"]:
         # The first prediction after a native length limit can be EOS.
         # There are no new frames to synthesize in that case.
@@ -250,7 +279,6 @@ def run(stage,folder):
     commands=worker_commands(cfg)
     commands.pop("lm",None)
     notify("ACE · 音声化モデル読込中")
-    from mm_windows import windows
     from acemusic.timeline import Window
     p=Pipeline(commands,folder/"logs",quiet=True)
     try:
@@ -291,9 +319,7 @@ def run(stage,folder):
                 notify(f"ACE · 音声化 {entry['end'] / 25:.2f} / {len(codes)/25:.2f} 秒")
                 p.render_window(s,Window(**entry))
             s.append(*s.timeline.finish())
-        pcm=committed_pcm(s.pcm)
-        if len(pcm)!=len(codes)*1920 or not np.isfinite(pcm).all() or float(np.max(np.abs(pcm)))<1e-5:
-            raise ValueError("ACEの出力サンプル数・音量を確認してください")
+        pcm=output_pcm(committed_pcm(s.pcm),len(codes),len(original))
         pcm.tofile(folder/"render.f32")
         if r.get("retainLatent"):
             np.save(folder/"latent.npy",s.timeline.latent,allow_pickle=False)
@@ -301,6 +327,11 @@ def run(stage,folder):
             windows=[{k:e.get(k) for k in ("start","end","locked","redo","steps","sampler")}
                      for e in s.events if e["event"]=="dit"]),ensure_ascii=False),encoding="utf8")
         notify("ACE · 音声化完了")
+    except RuntimeError as exc:
+        # Read the failing worker's diagnostic while its temporary logs still exist.
+        cause=p.why(exc)
+        if cause and cause!=str(exc):raise RuntimeError(cause) from exc
+        raise
     finally:p.close()
 
 if __name__=="__main__":

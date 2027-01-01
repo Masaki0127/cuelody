@@ -40,6 +40,7 @@ def run(req):
         import numpy as np
         def worker(phase,stage,*args):
             job=mmake.read_json(stage/"request.json")
+            assert "following" not in job and "planDuration" not in job
             assert job["method"]=="ar" and all(r["ar"]=="ar trial "+r["dit"].removeprefix("dit trial ") for r in job["applied"])
             codes=job["past"]+list(range(job["length"]))
             if phase=="ar":(stage/"codes.json").write_bytes(mmake.encode(dict(rate=25,codes=codes)))
@@ -71,8 +72,15 @@ def run(req):
             return mm_bridge.execute(req)
         mm_bridge.progress("PREPARED add_track")
     elif op == "regenerate":
-        job = mm_takes.prepare(req["model"], req["folder"], req)
+        job = mm_takes.prepare(req["model"], req["folder"], req, include_following=True)
         assert job["length"] > 0 and job["ar"] and job["dit"]
+        if req["method"]=="ar":
+            assert type(req["keep_score"]) is bool
+            if req["keep_score"]:
+                assert job["score"] and job["planDuration"]==43.2
+                assert len(job["arContext"]+job["past"])==round(req["start"]*25)
+            else:assert not job["score"]
+        else:assert "keep_score" not in req
         item=job["applied"][0]
         if req["model"]["plan"].get("editedPrompt"):
             assert item["songAr"]==item["songDit"]==req["model"]["plan"]["editedPrompt"]

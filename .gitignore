@@ -15,6 +15,7 @@
 !/tools/
 /tools/*
 !/tools/build_composition_api.py
+!/tools/compare_cover.py
 
 __pycache__/
 *.pyc

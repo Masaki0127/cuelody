@@ -1,4 +1,4 @@
-import {active,applyProposals,arrange,asset,bar,changeClip,choose,clamp,compositionPrompt,curve,draft,instructions,kinds,mark,normalize,overlaps,point,promptRows,round,setContrast,setGlobalPrompt,setLock,songPlan,songRuns,sourceDraft,split,takeRequests,transfer,uid,updatePrompts,valueAt,within} from './model.ts'
+import {active,applyProposals,arrange,asset,bar,changeClip,choose,clamp,compositionPrompt,curve,draft,instructions,kinds,mark,normalize,overlaps,point,promptRows,round,scoreState,setContrast,setGlobalPrompt,setLock,songPlan,songRuns,sourceDraft,split,takeRequests,transfer,uid,updatePrompts,valueAt,within} from './model.ts'
 import type {Action,Compose,Job,Library,Method,Param,Project,Request,SectionEdit,Span,Focus,TakeRow} from './model.ts'
 import {Player,decode,loadBank} from './audio.ts'
 import type {Bank} from './audio.ts'
@@ -65,6 +65,7 @@ export class Studio {
   grid=4
   fade=55
   seed=seed()
+  keepScore=true
   preview?:AudioBuffer
   audition?:{group:string;take:string}
   private temp?:Project
@@ -84,6 +85,7 @@ export class Studio {
   get audible(){return this.temp||this.model}
   get canCancel(){return this.busy==='new'||this.busy==='regenerate_song'||this.busy==='regenerate'||this.busy==='add_track'}
   get reference(){return Math.max(0,this.range.start-this.detail.history*bar(this.model))}
+  get score(){return scoreState(this.model,this.trackId,this.range,this.bank)}
   get hasHistory(){
     return this.range.start>0&&this.model.clips.some(c=>active(c)&&c.track===this.trackId&&
       c.start<this.range.start&&c.end>=this.range.start-.04&&asset(this.model,c.asset)?.tokens)
@@ -211,7 +213,7 @@ export class Studio {
         this.saved=res.dirty?undefined:p;this.filename=res.filename||''
         this.past=[];this.future=[];this.lastChange=''
         this.model=p;this.preview=undefined;this.clearAudition();this.bank=new Map()
-        this.position=0;this.loop=false;this.zoom=1;this.offset=0;this.promptTab='source'
+        this.position=0;this.loop=false;this.zoom=1;this.offset=0;this.promptTab='source';this.keepScore=true
         this.trackId=p.tracks.find(t=>t.kind!=='drums')?.id||p.tracks[0]?.id||''
         this.tab='prompt';this.method='edit';this.hitId='';this.sample='';this.parameter=p.mode==='continuous'?'alpha':'gain';this.selectedPoint=undefined
         const alternate=p.clips.find(c=>active(c)&&c.track===this.trackId&&c.takeGroup&&p.clips.some(x=>x.takeGroup===c.takeGroup&&x.take!==c.take))
@@ -283,6 +285,7 @@ export class Studio {
     const q=this.detail
     const job:Job={track:this.trackId,start:this.range.start,end:this.range.end,method:this.method==='dit'?'dit':'ar',
       seed:Math.trunc(this.seed),ar:this.method==='dit'?q.ar:q.draftAr,dit:q.draftDit,alpha:q.alpha,history:q.history,fade:this.fade/1000}
+    if(job.method==='ar')job.keep_score=this.keepScore&&this.score.available
     void this.run('regenerate',{job})
   }
   private commit(p:Project,label:string,key=''){

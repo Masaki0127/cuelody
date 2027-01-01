@@ -49,6 +49,8 @@ function PromptPanel({s}:Props){
   const key=ar?'draftAr':'draftDit',lock=ar?'lockAr':'lockDit',draftLock=ar?'draftLockAr':'draftLockDit'
   const drums=s.track?.kind==='drums',global=s.promptTab==='global'
   const local=useMemo(()=>localPrompts(p,s.trackId,s.range),[p,s.trackId,s.range])
+  const score=useMemo(()=>s.method==='ar'?s.score:undefined,[p,s.trackId,s.range,s.bank,s.method])
+  const usingScore=score?.available&&s.keepScore
   const tabs=<div className="seg">
     <Btn tip="全体プロンプトを編集" on={global} onClick={()=>s.showPrompt('global')}>全体</Btn>
     <Btn tip={drums?'区間の指示を表示':'元プロンプトを編集'} on={!global&&(drums||s.promptTab==='source')} onClick={()=>s.showPrompt('source')}>局所</Btn>
@@ -84,6 +86,7 @@ function PromptPanel({s}:Props){
   const pinnedAr=!ditOnly&&rows.some(r=>r.lockAr),pinnedDit=rows.some(r=>r.lockDit)
   const pinned=[pinnedAr?'AR':'',pinnedDit?'DiT':''].filter(Boolean).join('・')
   const pending=takeRequests(rows,'auto')
+  const reference=s.hasHistory&&<small>{usingScore?'音声化の参照候補':'参照候補'}　{time(s.reference)} 〜 {time(s.range.start)}</small>
   const next=pending.length?pending:review
   const target=[next.some(r=>r.ar===null)?'AR':'',next.some(r=>r.dit===null)?'DiT':''].filter(Boolean).join(' と ')
   const hint=!review.length?'自動で指示を作るには、固定を解除してください。':
@@ -144,7 +147,12 @@ function PromptPanel({s}:Props){
       {s.method!=='dit'&&<Field label="α"><Num label="対比強度" min={0} max={1} step={.05} value={d.alpha} onChange={n=>s.setting('alpha',n)}/></Field>}
       {s.hasHistory&&<Field label="参照"><Num label="参照する履歴" min={0} max={32} step={1} value={d.history} unit="小節" onChange={n=>s.setting('history',n)}/></Field>}
     </div>
-    {s.hasHistory&&<small>参照候補　{time(s.reference)} 〜 {time(s.range.start)}</small>}
+    {score?<div className="scoreChoice">
+      <label><input type="checkbox" aria-describedby="scoreHint" disabled={!score.available} checked={usingScore}
+        onChange={e=>{s.keepScore=e.target.checked;s.emit()}}/>メロディとコードを保つ</label>
+      <small id="scoreHint">{score.reason||(usingScore?'演奏は曲の頭から参照します':'')}</small>
+      {reference}
+    </div>:reference}
   </>
 }
 function TransferButtons({s}:Props){

@@ -12,9 +12,9 @@ import uuid
 
 NAME = "Cuelody"
 VERSION = "2.1.0"
-ACE_VERSION = "0.4.3"
+ACE_VERSION = "0.4.4"
 ACE_MODEL = dict(model="ACE Music v1 Flash", version=ACE_VERSION)
-ACE_CLI_SHA = "84694f01b150bd47f8085820adf1911c538bbc068fd66e2251ffd7f46de9b948"
+ACE_CLI_SHA = "cf5d87c6866172cfea4a942f40f95575cfbcc2a7defe31ac2bb952de9c9bb1f3"
 # The ACE weights licence asks interfaces to show this name and link.
 CREDIT = "Music generation: ACE Music (https://acemusic.ai)"
 OFFLINE = dict(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", NO_PROXY="*",

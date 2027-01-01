@@ -1,6 +1,6 @@
 # 曲の構成を指定する
 
-対象は Windows 上の ACE Music v1 Flash v0.4.3。ここでの ABC は作曲用の楽譜です。
+対象は Windows 上の ACE Music v1 Flash v0.4.4。ここでの ABC は作曲用の楽譜です。
 
 ## 指示の出し方を選ぶ
 
@@ -223,6 +223,6 @@ cuelody music "Original piano and strings, instrumental only, no vocals" --score
 
 ## 導入版での根拠
 
-[公式API](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.3/docs/API.md) で、abc は楽譜を書くかどうか、music は音源まで進むかどうか、score は与えるABC本文です。plan_caption と plan_caption_prompt を併用すると、後段にも指定した説明を渡せます。曲説明は構成を含め2048文字までです。[生成処理](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.3/acemusic/lm/stages.py#L861-L878) では指定された楽譜がそのまま後段への入力になります。
+[公式API](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.4/docs/API.md) で、abc は楽譜を書くかどうか、music は音源まで進むかどうか、score は与えるABC本文です。plan_caption と plan_caption_prompt を併用すると、後段にも指定した説明を渡せます。曲説明は構成を含め2048文字までです。[生成処理](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.4/acemusic/lm/stages.py#L861-L878) では指定された楽譜がそのまま後段への入力になります。
 
-[公式ガイド](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.3/docs/PROMPTING.md) にはタグだけで構成を示す例があります。同版の[入力処理](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.3/acemusic/lm/contract.py#L49-L76) とローカル実行では、歌詞欄が角括弧のタグだけの場合、言語モデルの入力で [Instrumental] にまとまります。区間指定は説明と楽譜の両方に反映します。
+[公式ガイド](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.4/docs/PROMPTING.md) にはタグだけで構成を示す例があります。同版の[入力処理](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.4.4/acemusic/lm/contract.py#L49-L76) とローカル実行では、歌詞欄が角括弧のタグだけの場合、言語モデルの入力で [Instrumental] にまとまります。区間指定は説明と楽譜の両方に反映します。

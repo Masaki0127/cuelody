@@ -4,6 +4,7 @@ import sys,tempfile,json,zipfile,unittest,shutil,copy
 from contextlib import nullcontext
 from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import numpy as np
 import mmake as mm
@@ -11,6 +12,9 @@ import mm_render as render
 import mm_takes as takes
 import mm_bridge as bridge
 import mm_plan,mm_ace
+import mm_windows
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+import compare_cover
 
 class ProjectTest(unittest.TestCase):
     def setUp(self):
@@ -34,6 +38,221 @@ class ProjectTest(unittest.TestCase):
         t=self.folder/a["tokens"]
         t.parent.mkdir(exist_ok=True)
         t.write_bytes(mm.encode(dict(rate=25,codes=list(range(50)))))
+    def scored(self):
+        self.fill()
+        a=self.m["assets"][0]
+        a.update(score='X:1\nM:4/4\nL:1/16\nQ:1/4=120\nK:Dm\n"Dm"d16|\nM:9/8\n"Gm"g18|',
+                 condition=dict(keyscale="D minor",duration_seconds=48.))
+        return self.q|dict(method="ar",keep_score=True,start=.813,history=.2)
+
+    def test_score_state_fixture(self):
+        self.fill()
+        data=mm.read_json(Path(__file__).resolve().parents[1]/"editor/test/fixture/score-state.json")
+        for case in data["cases"]:
+            with self.subTest(case=case["name"]):
+                m=data["project"]|case["patch"]
+                source,reason=takes.score_source(m,self.folder,**data["selection"])
+                self.assertEqual(reason,case["reason"])
+                self.assertEqual(bool(source),not reason)
+                if source:self.assertEqual(len(source["prefix"]),20)
+
+    def test_score_plan_and_non_bar_prefix(self):
+        q=self.scored()
+        req=takes.prepare(self.m,self.folder,q)
+        self.assertEqual(req["score"],self.m["assets"][0]["score"])
+        self.assertEqual(req["arContext"],list(range(10)))
+        self.assertEqual(req["past"],list(range(10,20)))
+        self.assertEqual(req["key"],"D minor")
+        self.assertEqual(req["planDuration"],48)
+        self.assertEqual(req["duration"],1.2)
+        contract=SimpleNamespace(build_chat_prompt=lambda s:s,prepare_user_prompt=lambda s,lyrics:s,
+                                 replace_cot_caption=lambda s,cap:s)
+        tok=SimpleNamespace(encode=lambda s,**kw:SimpleNamespace(ids=s))
+        with patch.dict(sys.modules,{"acemusic.lm":SimpleNamespace(contract=contract)}):
+            text=mm_ace.text_ids(req,"caption",tok)
+        for part in ("duration: 48\n","timesignature: 4\n","bpm: 120\n","keyscale: D minor\n",req["score"]):
+            self.assertIn(part,text)
+        for start in (0,.01,.813):
+            r=takes.prepare(self.m,self.folder,q|dict(start=start,history=0))
+            self.assertEqual(r["arContext"],list(range(round(start*25))))
+            self.assertEqual(r["past"],[])
+        no=self.m["assets"][0].pop("condition")
+        self.assertEqual(takes.prepare(self.m,self.folder,q)["key"],"D minor")
+        self.m["assets"][0]["condition"]=no|dict(keyscale="A minor")
+        self.assertEqual(takes.prepare(self.m,self.folder,q)["key"],"A minor")
+
+    def test_keep_score_legacy_opt_out_and_errors(self):
+        import project_client
+        self.scored()
+        q=self.q|dict(method="ar")
+        for whole in (False,True):
+            opts=q|dict(start=0,end=2) if whole else q
+            legacy=takes.prepare(self.m,self.folder,opts)
+            self.assertEqual(legacy["score"],self.m["assets"][0]["score"] if whole else "")
+            self.assertEqual(legacy["key"],"C major")
+            self.assertFalse({"planDuration","arContext","following"}&legacy.keys())
+            self.assertEqual(takes.prepare(self.m,self.folder,opts|dict(keep_score=False)),legacy|dict(score=""))
+        for value in (None,0,1,"false"):
+            opts=q|dict(keep_score=value)
+            with self.assertRaisesRegex(ValueError,"keep_score"):takes.prepare(self.m,self.folder,opts)
+            with patch.object(project_client,"ROOT",self.root/"installed"):
+                with self.assertRaisesRegex(ValueError,"keep_score"):project_client._prepare(self.root,"regenerate",opts,"job")
+        self.m["bpm"]=119
+        with self.assertRaisesRegex(ValueError,"テンポ"):takes.prepare(self.m,self.folder,q|dict(keep_score=True))
+        self.m["bpm"]=120
+        self.m["assets"][0].pop("score")
+        with self.assertRaisesRegex(ValueError,"楽譜"):takes.prepare(self.m,self.folder,q|dict(keep_score=True))
+
+    def test_cover_uses_style_slot_and_no_original_performance(self):
+        q=self.scored()
+        req=takes.prepare(self.m,self.folder,q,include_following=True)
+        ref=self.root/"reference.json"
+        mm.write_json(ref,dict(rate=25,codes=list(range(600))))
+        style=compare_cover.passage(ref,2,"main",self.root)
+        self.assertEqual(style,list(range(50,550)))
+        ar=compare_cover.cover_request(req,style)
+        self.assertEqual((ar["length"],ar["past"],ar["score"],ar["planDuration"]),(40,[],req["score"],48))
+        self.assertFalse({"arContext","following","ditSchedule"} & ar.keys())
+        self.assertNotIn("styleCodes",compare_cover.cover_request(req))
+        self.assertEqual(req["arContext"]+req["past"],list(range(20)))
+        fresh=list(range(100,140))
+        lead,codes=compare_cover.cover_slice(req,fresh,True)
+        self.assertEqual(codes,list(range(110,140)))
+        self.assertEqual(lead["past"],list(range(110,120)))
+        self.assertEqual(req["past"],list(range(10,20)))
+        self.assertEqual(lead["following"],req["following"])
+        self.assertEqual(lead["ditSchedule"][-1],req["ditSchedule"][-1])
+        self.assertEqual(lead["ditSchedule"][0]["dit"],q["dit"])
+        with self.assertRaisesRegex(ValueError,"不足"):
+            compare_cover.cover_slice(req,fresh[:-1],True)
+        calls=[]
+        def add_style(chat,values,**params):
+            calls.append((values,params))
+            return chat.replace("none","sample")
+        contract=SimpleNamespace(build_chat_prompt=lambda s:s,prepare_user_prompt=lambda s,lyrics:s,
+                                 replace_cot_caption=lambda s,cap:s,add_style=add_style)
+        tok=SimpleNamespace(encode=lambda s,**kw:SimpleNamespace(ids=s))
+        with patch.dict(sys.modules,{"acemusic.lm":SimpleNamespace(contract=contract)}):
+            text=mm_ace.text_ids(ar,ar["ar"],tok)
+            self.assertIn("# Reference\nsample\nuse_abc: true",text)
+            self.assertIn(ar["score"],text)
+            self.assertEqual(calls,[(style,{"slot":True,"turn":False})])
+            for invalid in ([],[1]*501,[False],[32768],[-1],"wrong"):
+                with self.assertRaisesRegex(ValueError,"スタイル"):
+                    mm_ace.text_ids(ar|dict(styleCodes=invalid),ar["ar"],tok)
+
+    def test_cover_retains_only_the_selected_music_and_original_dit_context(self):
+        self.scored()
+        q={k:v for k,v in self.q.items() if k not in ("folder","model")}
+        q.update(method="ar",keep_score=True,start=.8,history=.2)
+        mm.save(self.m,self.folder,self.dst)
+        original_hash=mm.sha(self.dst)
+        ref=compare_cover.passage(self.dst,.4,"main",self.root/"style")
+        self.assertEqual(ref,list(range(10,50)))
+        mm.write_json(self.root/"ace.json",dict(version=compare_cover.ACE_VERSION))
+        dest=self.root/"cover.wav"
+        def worker(phase,stage,*args):
+            req=mm.read_json(stage/"request.json")
+            if phase=="ar":
+                self.assertEqual(req["styleCodes"],ref)
+                mm.write_json(stage/"codes.json",dict(rate=25,codes=[71]*20+[73]*20))
+                mm.write_json(stage/"ar-trace.json",dict(prefixTokens=[0]))
+                return
+            self.assertNotIn("styleCodes",req)
+            self.assertEqual(req["following"],list(range(40,50)))
+            self.assertEqual(mm.read_codes(stage/"codes.json"),list(range(10,20))+[73]*20)
+            np.full((30*1920,2),.02,dtype="<f4").tofile(stage/"render.f32")
+            mm.write_json(stage/"result.json",dict(ditSchedule=req["ditSchedule"],windows=[]))
+        with patch.object(compare_cover,"install_root",return_value=self.root), \
+                patch.object(bridge,"exclusive",return_value=nullcontext()),patch.object(bridge,"worker",worker):
+            report=compare_cover.compare(self.dst,dest,q,cover=True,style=ref,notify=lambda s:None)
+            with self.assertRaisesRegex(ValueError,"同名"):
+                compare_cover.compare(self.dst,dest,q,cover=True,style=ref)
+        self.assertTrue(report["unchangedOutside"])
+        self.assertEqual(report["wavHash"],mm.sha(dest))
+        self.assertEqual(mm.sha(self.dst),original_hash)
+
+    def test_following_only_contiguous_and_committed(self):
+        self.fill()
+        c=self.m["clips"][0]
+        p=self.m["prompts"][0]
+        self.m["clips"]=[takes.trim(c,0,1.72),takes.trim(c,1.72,1.92),takes.trim(c,1.94,2)]
+        self.m["prompts"]+=[dict(p,id="b",start=1.8,dit="committed",draftDit="draft"),
+                            dict(p,id="c",start=1.84,active=False,dit="unused")]
+        for method in ("ar","dit"):
+            opts=self.q|dict(method=method,dit=p["dit"])
+            old=takes.prepare(self.m,self.folder,opts)
+            req=takes.prepare(self.m,self.folder,opts,include_following=True)
+            self.assertEqual(req,old|dict(following=list(range(40,48)),ditSchedule=old["ditSchedule"]+[
+                dict(index=40,dit=p["dit"]),dict(index=45,dit="committed")]))
+            windows=list(mm_windows.windows(48,req["ditSchedule"]))
+            self.assertEqual((windows[-2]["end"],windows[-2]["redo"]),(45,16))
+        self.m["clips"]=[c]
+        self.m["duration"]=c["end"]=20.
+        c["out"]=self.m["assets"][0]["duration"]=20.
+        mm.write_json(self.folder/"tokens/codes.json",dict(rate=25,codes=list(range(500))))
+        req=takes.prepare(self.m,self.folder,self.q,include_following=True)
+        self.assertEqual(req["following"],list(range(40,296)))
+        c["end"]=10.
+        self.assertEqual(takes.following_codes(self.m,self.folder,"main",1.6)[0],list(range(80,336)))
+
+    def test_no_following_preserves_entire_request(self):
+        self.fill()
+        c=self.m["clips"][0]
+        self.m["assets"].append(dict(id="wav",duration=2,wav="audio/stems/other.wav"))
+        for tail in (None,dict(asset="wav"),dict(mute=True),dict(start=1.61),dict(active=False),dict(track="other")):
+            self.m["clips"]=[takes.trim(c,0,1.6)]
+            if tail is not None:
+                self.m["clips"].append(takes.trim(c,1.6,2)|tail)
+            else:self.m["duration"]=self.m["prompts"][0]["end"]=1.6
+            if tail and tail.get("track"):self.m["tracks"].append(dict(id="other"))
+            for method in ("ar","dit"):
+                q=self.q|dict(method=method)
+                self.assertEqual(takes.prepare(self.m,self.folder,q,include_following=True),
+                                 takes.prepare(self.m,self.folder,q))
+            self.m["duration"]=self.m["prompts"][0]["end"]=2
+
+    def test_bridge_crops_suffix_and_reopens_scored_take(self):
+        q=self.scored()|dict(start=.8)
+        def worker(phase,stage,*args):
+            req=mm.read_json(stage/"request.json")
+            self.assertEqual(req["following"],list(range(40,50)))
+            if phase=="ar":
+                mm.write_json(stage/"codes.json",dict(rate=25,codes=req["past"]+[73]*req["length"]))
+                return
+            codes=mm.read_codes(stage/"codes.json")
+            extended=mm_ace.render_codes(codes,req)
+            self.assertEqual(extended,codes+list(range(40,50)))
+            pcm=np.full((len(extended)*1920,2),.02,dtype="<f4")
+            pcm[len(codes)*1920:]=.8
+            mm_ace.output_pcm(pcm,len(extended),len(codes)).tofile(stage/"render.f32")
+            mm.write_json(stage/"result.json",dict(ditSchedule=req["ditSchedule"],
+                condition=dict(duration_seconds=len(extended)/25,keyscale=req["key"])))
+        with patch.object(bridge,"exclusive",return_value=nullcontext()),patch.object(bridge,"worker",worker):
+            for opts in (self.q,q):
+                m=bridge.execute(opts|dict(op="regenerate"),lambda s:None)["model"]
+                out=render.read(self.folder/m["master"])
+                original=render.read(self.raw)
+                self.assertTrue(np.array_equal(original[:render.frame(opts["start"])],out[:render.frame(opts["start"])]))
+                self.assertTrue(np.array_equal(original[76800:],out[76800:]))
+                event=m["history"][-1]
+                self.assertEqual(event["followingTokens"],10)
+                self.assertEqual(event["keepScore"],opts["method"]=="ar")
+                a=next(a for a in m["assets"] if a["id"]==event["asset"])
+                raw=next(r for r in m["assets"] if r["id"]==a["sourceAsset"])
+                self.assertLess(render.read(self.folder/raw["wav"]).max(),.03)
+                self.assertEqual(len(mm.read_codes(self.folder/raw["tokens"])),event["contextTokens"]+len(mm.read_codes(self.folder/a["tokens"])))
+                if opts is self.q:shutil.copyfile(self.raw,self.folder/self.m["master"])
+        self.assertEqual((a["score"],a["scoreStart"],a["scoreDuration"]),(self.m["assets"][0]["score"],.8,48))
+        self.assertEqual(event["arContextTokens"],10)
+        # The new take must work on its own, even with the inactive source removed.
+        m["clips"]=[c for c in m["clips"] if takes.active(c)]
+        mm.save(m,self.folder,self.dst)
+        opened=mm.open_project(self.dst,self.root/"again")
+        req=takes.prepare(opened,self.root/"again",q|dict(start=1.2))
+        self.assertEqual(req["arContext"]+req["past"],list(range(20))+[73]*10)
+        self.assertEqual((req["score"],req["planDuration"],req["key"]),(a["score"],48,"D minor"))
+
     def test_version_and_locks(self):
         self.fill()
         mm.save(self.m,self.folder,self.dst)

@@ -4,6 +4,8 @@ from copy import deepcopy
 import time, math, uuid, hashlib
 import numpy as np
 import mmake
+import mm_windows
+import song_form
 from mmake import require
 from mm_util import ACE_MODEL,bar_seconds,sha
 from mm_render import SR,frame,render_track,curve_value,_curves,fade,fit,write,read,signature,mix
@@ -20,7 +22,14 @@ def trim(c,start,end):
         if end<c["end"]-.00001:row["fadeOut"]=0
     return row
 
-def selected_codes(m,folder,track,start,end,strict=True):
+def _code_slice(folder,a,c,t0,t1):
+    codes=mmake.read_codes(mmake.media_path(folder,a["tokens"],".json"))
+    rate=25*a.get("tokenDuration",a["duration"])/a["duration"]
+    i=max(0,round(_source(c,t0)*rate))
+    stop=_source(c,t1)*rate
+    return codes,i,stop
+
+def selected_codes(m,folder,track,start,end,strict=True,*,prefix=False):
     assets={a["id"]:a for a in m["assets"]};parts=[];rows=[];last=start
     for c in sorted(m["clips"],key=lambda row:row["start"]):
         if not active(c) or c["track"]!=track or not within(c,start,end):continue
@@ -32,25 +41,119 @@ def selected_codes(m,folder,track,start,end,strict=True):
             parts=[];rows=[]
         if not a.get("tokens"):
             parts=[];rows=[];last=c["end"];continue
-        codes=mmake.read_codes(mmake.media_path(folder,a["tokens"],".json"))
         t0=max(start,c["start"],last); t1=min(end,c["end"])
         if t0>=t1:continue
-        rate=25*a.get("tokenDuration",a["duration"])/a["duration"]
-        i=max(0,round(_source(c,t0)*rate))
-        j=min(len(codes),round(_source(c,t1)*rate))
-        if strict:require(j>i and _source(c,t1)*rate<=len(codes)+1,"トークンのない区間があります")
+        codes,i,stop=_code_slice(folder,a,c,t0,t1)
+        j=min(len(codes),round(stop))
+        if strict:require((j>i or prefix and round(stop)==i) and stop<=len(codes)+1,"トークンのない区間があります")
         if j>i:
             parts.extend(codes[i:j])
             rows.append(dict(asset=a["id"],begin=i,end=j,fromTime=t0,toTime=t1))
         last=t1
-    if strict:require(last>=end-.0001 and parts,"対象全体の音楽トークンが必要です")
+    if strict:require(last>=end-.0001 and (parts or prefix),"対象全体の音楽トークンが必要です")
     elif last<end-.04:return [],[]
     return parts,rows
 
-def prepare(m,folder,q):
+def _covers(clips,start,end):
+    cursor=start
+    for c in clips:
+        if c["start"]>cursor+.0001:break
+        cursor=max(cursor,c["end"])
+        if cursor>=end-.0001:return True
+    return False
+
+def score_source(m,folder,track,start,end):
+    """Find one intact score, including split clips or an unselected take.
+
+    The performance prefix always comes from the *current* take on the track.
+    """
+    groups={}
+    for c in sorted(m["clips"],key=lambda c:c["start"]):
+        if c["track"]==track and within(c,start,end):
+            groups.setdefault(c["asset"],[]).append(c)
+    reason="選択範囲全体に対応する楽譜と演奏トークンがありません。"
+    candidates=[a for a in reversed(m["assets"]) if a["id"] in groups and a.get("score") and a.get("tokens")]
+    candidates.sort(key=lambda a:not any(active(c) for c in groups[a["id"]]))
+    for a in candidates:
+        clips=groups[a["id"]]
+        if not _covers(clips,start,end):continue
+        origin=a.get("scoreStart",0)
+        if not mmake.number(origin) or not _covers(
+                (c for c in clips if abs(c["start"]-origin-c["in"])<=.0001
+                 and abs(c["end"]-origin-c["out"])<=.0001),start,end):
+            reason="移動・複製・伸縮した演奏は楽譜と位置が合いません。"
+            continue
+        try:header=song_form.read_score(a["score"],header_only=True)
+        except ValueError:
+            reason="元の楽譜の先頭を読み取れません。"
+            continue
+        if header["bpm"]!=m["bpm"] or header["meter"]!=m["meter"]:
+            reason="曲のテンポまたは拍子が楽譜の先頭と異なります。"
+            continue
+        try:
+            prefix,_=selected_codes(m,folder,track,0,start,prefix=True)
+        except ValueError:
+            return None,"曲の頭から選択範囲までの演奏トークンが途切れています。"
+        condition=a.get("condition") or {}
+        settings=a.get("settings") or {}
+        duration=next(d for d in (a.get("scoreDuration"),condition.get("duration_seconds"),
+                      settings.get("duration"),a["duration"]) if mmake.number(d) and d>0)
+        key=condition.get("keyscale") or settings.get("keyscale") or header["keyscale"]
+        return dict(score=a["score"],planDuration=duration,key=key,prefix=prefix),""
+    return None,reason
+
+def _position(rows,sec):
+    # Preserve the actual token positions of stretched clips.
+    return sum(max(0,min(s["end"]-s["begin"],round((s["end"]-s["begin"])*
+               (sec-s["fromTime"])/(s["toTime"]-s["fromTime"])))) for s in rows)
+
+def _prompt_at(prompts,sec):
+    return next((p for p in reversed(prompts) if p["start"]<=sec<p["end"]),{})
+
+def _tones(rows,prompts,fallback):
+    """Committed DiT captions only. Drafts never change the sound outside the edit."""
+    beginning,stop=rows[0]["fromTime"],rows[-1]["toTime"]
+    points=sorted({beginning,*[p["start"] for p in prompts if beginning<p["start"]<stop]})
+    audio=[]
+    length=sum(r["end"]-r["begin"] for r in rows)
+    for point in points:
+        ix=_position(rows,point)
+        if ix>=length:break
+        tone=_prompt_at(prompts,point+.000001).get("dit") or fallback
+        if audio and audio[-1]["index"]==ix:audio.pop()
+        if not audio or audio[-1]["dit"]!=tone:
+            audio.append(dict(index=ix,dit=tone))
+    return audio
+
+def following_codes(m,folder,track,start,limit=mm_windows.CONTEXT):
+    """Read at most one DiT overlap. Stop at the first gap or unvoiced source."""
+    assets={a["id"]:a for a in m["assets"]}
+    parts=[];rows=[];last=start
+    for c in sorted(m["clips"],key=lambda c:c["start"]):
+        if len(parts)>=limit:break
+        if not active(c) or c["track"]!=track or c["end"]<=last+1e-7:continue
+        a=assets[c["asset"]]
+        if c["start"]>last+.0001 or not a.get("tokens"):break
+        t0=max(last,c["start"])
+        codes,i,stop=_code_slice(folder,a,c,t0,c["end"])
+        j=min(round(stop),len(codes),i+limit-len(parts))
+        if j>i:
+            parts.extend(codes[i:j])
+            t1=t0+(c["end"]-t0)*(j-i)/(round(stop)-i)
+            rows.append(dict(asset=a["id"],begin=i,end=j,fromTime=t0,toTime=t1))
+        if j<round(stop):break
+        last=c["end"]
+    if not parts:return [],[]
+    prompts=[p for p in m["prompts"] if p["track"]==track and active(p)]
+    first=assets[rows[0]["asset"]]
+    return parts,_tones(rows,prompts,first.get("dit") or first.get("prompt"))
+
+def prepare(m,folder,q,*,include_following=False):
     mmake.check_model(m)
     start,end,track,method=q["start"],q["end"],q["track"],q["method"]
     require(method in ("ar","dit"),"再生成方法を確認してください")
+    require("keep_score" not in q or type(q["keep_score"]) is bool,"keep_score は真偽値です")
+    require(not q.get("keep_score") or method=="ar","楽譜は「演奏から再生成」で使用できます。")
     require(mmake.number(start) and mmake.number(end) and 0<=start<end<=m["duration"]+.00001 and
              .07999<=end-start<=600,"再生成は0.08〜600秒の範囲です")
     t=next((t for t in m["tracks"] if t["id"]==track),None)
@@ -59,7 +162,7 @@ def prepare(m,folder,q):
     require(cuts and not any(c.get("locked") for c in cuts),"固定された区間を外し、演奏のある範囲を選んでください")
     active_prompts=[p for p in m["prompts"] if p["track"]==track and active(p)]
     def prompt_at(sec):
-        return next((p for p in reversed(active_prompts) if p["start"]<=sec<p["end"]),{})
+        return _prompt_at(active_prompts,sec)
     initial=prompt_at(start+.000001)
     seed=int(q.get("seed",0))
     require(0<=seed<=4294967295,"seed の範囲を確認してください")
@@ -103,26 +206,11 @@ def prepare(m,folder,q):
     alpha=float(q.get("alpha",0))
     require(0<=alpha<=1,"α は 0〜1 です")
     schedule=[]
-    audio=[]
+    audio=_tones(history,active_prompts,dit) if past else []
     applied=[]
     boundaries=sorted({start,end,*[p["start"] for p in active_prompts if start<p["start"]<end]})
-    def position(rows,sec):
-        # Preserve the actual token positions of stretched clips in both ranges.
-        return sum(max(0,min(s["end"]-s["begin"],round((s["end"]-s["begin"])*
-                   (sec-s["fromTime"])/(s["toTime"]-s["fromTime"])))) for s in rows)
     def offset(sec):
-        return position(sources,sec) if method=="dit" else round((sec-start)*25)
-    if past:
-        beginning=history[0]["fromTime"]
-        points=sorted({beginning,*[p["start"] for p in active_prompts if beginning<p["start"]<start]})
-        for point in points:
-            ix=position(history,point)
-            if ix>=len(past):break
-            old=prompt_at(point+.000001)
-            tone=old.get("dit") or dit
-            if audio and audio[-1]["index"]==ix:audio.pop()
-            if not audio or audio[-1]["dit"]!=tone:
-                audio.append(dict(index=ix,dit=tone))
+        return _position(sources,sec) if method=="dit" else round((sec-start)*25)
     for i,(a,b) in enumerate(zip(boundaries,boundaries[1:])):
         p=prompt_at(a+.000001) or initial
         caption=resolve(p,"ar",not i)
@@ -163,8 +251,25 @@ def prepare(m,folder,q):
             item[lock]=lock_state
         applied.append(item)
     score=""
-    if start==0 and abs(end-m["duration"])<.00001:
+    key=m.get("key") or "C major"
+    extra={}
+    if q.get("keep_score"):
+        source,reason=score_source(m,folder,track,start,end)
+        require(source,reason)
+        score,key,prefix=source["score"],source["key"],source["prefix"]
+        # make_codes appends past to arContext. Do not repeat those bars.
+        split=len(prefix)-len(past)
+        require(split>=0 and prefix[split:]==past,"曲頭からの演奏と直前の参照が一致しません。")
+        extra.update(arContext=prefix[:split],planDuration=source["planDuration"])
+    elif "keep_score" not in q and start==0 and abs(end-m["duration"])<.00001:
         score=next((a.get("score","") for a in m["assets"] if a["id"]==initial.get("asset")),"")
+    if include_following and end<m["duration"]:
+        offset_frames=len(past)+length
+        following,tones=following_codes(m,folder,track,end,min(mm_windows.CONTEXT,15000-offset_frames))
+        if following:
+            extra["following"]=following
+            # Force a window boundary even if the next caption is identical.
+            audio.extend(dict(index=offset_frames+t["index"],dit=t["dit"] or dit) for t in tones)
     curve=_curves(m,track).get("alpha")
     # Keep the automation snapshot on DiT-only takes too. Only AR samples from it.
     if curve:
@@ -178,10 +283,10 @@ def prepare(m,folder,q):
         wt=[alpha if i<25 else 0. for i in range(length)]
     fade_sec=float(q.get("fade",.055))
     require(math.isfinite(fade_sec) and 0<=fade_sec<=2,"接続の長さを確認してください")
-    return dict(ditSchedule=audio,applied=applied,score=score,method=method,track=track,start=start,end=end,bpm=m["bpm"],meter=m["meter"],key=m.get("key") or "C major",
+    return dict(ditSchedule=audio,applied=applied,score=score,method=method,track=track,start=start,end=end,bpm=m["bpm"],meter=m["meter"],key=key,
          seed=seed,ar=ar,dit=dit,ditSeed=int(q.get("ditSeed",seed)),previous=prior,length=length,duration=(len(past)+length)/25,
          frozen=frozen,sourceRanges=sources,past=past,context=history,schedule=schedule,weights=wt,alpha=alpha,history=bars,
-         fade=min(fade_sec,(end-start)/2))
+         fade=min(fade_sec,(end-start)/2),**extra)
 
 def _partition(m,key,track,start,end,group,original,applied_roles=()):
     changed=[]
@@ -244,7 +349,10 @@ def accept(model,folder,req,stage,*,whole_song=False):
     meta=dict(ditSchedule=req["ditSchedule"],schedule=req["schedule"],score=req.get("score",""),
               windows=data.get("windows",[]),seed=req["seed"],ditSeed=req["ditSeed"],prompt=req["ar"],dit=req["dit"],**ACE_MODEL,
               settings=data.get("options"),condition=data.get("condition"))
+    if "planDuration" in req:
+        meta.update(scoreStart=max(0,start-len(req["past"])/25),scoreDuration=req["planDuration"])
     m["assets"].append(dict(**meta,id=full,wav=true_path,duration=len(total)/25,tokens=raw_tokens))
+    if "planDuration" in req:meta["scoreStart"]=start
     m["assets"].append(dict(**meta,id=aid,wav=wav,duration=n/SR,tokens=tokenfile,sourceAsset=full,
                             sourceIn=len(req["past"])/25,sourceOut=len(total)/25,tokenDuration=len(generated)/25))
     rows=[c for c in _ref(model,start,end) if c["track"]==track]
@@ -282,5 +390,9 @@ def accept(model,folder,req,stage,*,whole_song=False):
         contextTokens=len(req["past"]),alpha=req["alpha"],fade=f,gainRatio=ratio,
         tokenHash=hashlib.sha256(np.asarray(generated,"<i4").tobytes()).hexdigest(),timestamp=int(time.time())))
     if whole_song:m["history"][-1]["wholeSong"]=True
-    else:m["history"][-1]["sourceMaster"]=base
+    else:
+        event=m["history"][-1]
+        event.update(sourceMaster=base,keepScore=req["method"]=="ar" and bool(req.get("score")))
+        if "arContext" in req:event["arContextTokens"]=len(req["arContext"])
+        if "following" in req:event["followingTokens"]=len(req["following"])
     return m

@@ -5,7 +5,7 @@
 
   uv run engine/setup_ace.py
 
-途中で止まった場合は同じコマンドで続きから再開します。導入済みなら照合と GPU の検査だけを行います。
+途中で止まった場合は同じコマンドで続きから再開します。旧版は更新し、同じ版なら照合と GPU の検査を行います。
 """
 import argparse
 import os
@@ -18,7 +18,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from download import fetch, uv
-from mm_util import ACE_CLI_SHA, ACE_VERSION, OFFLINE, ace_env, atomic, install_root, read_json, sha
+from mm_util import ACE_CLI_SHA, ACE_VERSION, OFFLINE, ace_env, atomic, install_root, read_json, replacing, sha
 
 ROOT = install_root()
 ACE = ROOT / "ace"
@@ -26,18 +26,22 @@ CONFIG = ROOT / "ace.json"
 PYTHON = "3.14.11"
 GPU = "gfx1201"
 GITHUB = "https://github.com/ACE-Music/ACE-Music-V1-Flash"
-COMMIT = "d97b8501184b23875ed4c2020cc124cb450aef24"
-CODE_SHA = "9b101658b6b2e1301c026de50bec752f0f6ae62c41e14ba3524b52e49d909077"
+COMMIT = "bfce8631e4bb70566bf9a6b9f28dfa998af9cfde"
+CODE_SHA = "c3b15db1044cb660bf944741650a54562855a8da96c6909e58fdb53faca631e3"
 CLI = GITHUB + f"/releases/download/v{ACE_VERSION}/acemusic-windows-amd64.zip"
-CLI_SIZE = 8508892
-CLI_SHA = "3b2547638c6df93ab6d3fc51ce461adc59547f9fdfd3b10097b5ebdd902eb898"
+CLI_SIZE = 8708765
+CLI_SHA = "fbe5b9e5c09e906ddbc8ee8b6d4da29b1766ed8e12ae1ba3868c26d37539beba"
+CLI_SHA_043 = "84694f01b150bd47f8085820adf1911c538bbc068fd66e2251ffd7f46de9b948"
 AMD = "https://stable.repo.amd.com/rocm/whl-next/"
 WEIGHTS = read_json(HERE / "ace-weights.json")
 HUB = f"https://huggingface.co/{WEIGHTS['repository']}"
 LICENSE_SHA = "a1a67b8bb86ac2b13a203a5029acf119c79b72f6e7c8715d848d5fe1316a4f16"
 CHECK = """import json, pathlib, sys
+from importlib.metadata import version
 import acemusic, torch
 base = pathlib.Path(sys.argv[1])
+if version("acemusic") != sys.argv[2]:
+    raise SystemExit(f"ACE Music {sys.argv[2]} が必要です。ace/environment.json を退避して再実行してください")
 assert pathlib.Path(acemusic.__file__).is_relative_to(base), acemusic.__file__
 assert pathlib.Path(sys.base_prefix).is_relative_to(base / "python"), sys.base_prefix
 if "--gpu" in sys.argv:
@@ -79,14 +83,21 @@ ACE Music v1 Flash の重みには、Cuelody とは別の規約が適用され�
 
 def command_line():
     exe = ACE / "acemusic.exe"
-    if not exe.is_file():
-        archive = fetch(CLI, ROOT / "downloads/acemusic-windows-amd64.zip", CLI_SHA, CLI_SIZE)
+    if exe.is_file():
+        current = sha(exe)
+        if current == ACE_CLI_SHA:
+            return
+        if current != CLI_SHA_043:
+            raise ValueError(f"ACE の実行ファイルが配布版と一致しません。上書きしません　{exe}")
+    archive = fetch(CLI, ROOT / f"downloads/acemusic-{ACE_VERSION}-windows-amd64.zip", CLI_SHA, CLI_SIZE)
+    # Preserve the verified previous CLI on a bad archive or interrupted extraction.
+    with replacing(exe) as staged:
         with zipfile.ZipFile(archive) as z:
             name, = (n for n in z.namelist() if n.rsplit("/", 1)[-1] == "acemusic.exe")
-            atomic(exe, z.read(name))
-        archive.unlink()
-    if sha(exe) != ACE_CLI_SHA:
-        raise ValueError(f"ACE の実行ファイルが配布版と一致しません　{exe}")
+            staged.write_bytes(z.read(name))
+        if sha(staged) != ACE_CLI_SHA:
+            raise ValueError("展開した ACE の実行ファイルが配布版と一致しません")
+    archive.unlink()
 
 
 def requirements(target):
@@ -164,7 +175,7 @@ def main():
     weights(args.models)
     for name in ("config", "songs", "triton"):
         (ACE / name).mkdir(exist_ok=True)
-    subprocess.run([str(python), "-I", "-c", CHECK, str(ACE), *([] if args.skip_gpu_check else ["--gpu"])],
+    subprocess.run([str(python), "-I", "-c", CHECK, str(ACE), ACE_VERSION, *([] if args.skip_gpu_check else ["--gpu"])],
                    check=True, cwd=ACE, env={**os.environ, **OFFLINE, **ace_env(ACE)})
     atomic(CONFIG, dict(version=ACE_VERSION, code_rev=COMMIT, weights_rev=WEIGHTS["revision"],
                         models=str(ACE / "models")))

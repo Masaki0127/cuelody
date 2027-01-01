@@ -123,12 +123,36 @@ async function test(){
   }
   if(aceTake){
     await click('.section:nth-child(1)')
+    // The current value is the end of the first section. Its maximum is the song duration.
+    const duration=Number(await js("document.querySelector('input[aria-label=選択終了]').max"))
+    assert.ok(duration>0)
+    const middle=Math.round(duration*500)/1000
+    if(duration>=16){
+      // Expand the end first so a short intro doesn't clamp the new start.
+      for(const [name,time] of [['選択終了',middle+4],['選択開始',middle-4]]){
+        const input='input[aria-label='+name+']'
+        await js("document.querySelector('"+input+"').focus()")
+        await fill(input,String(time))
+        await js("document.querySelector('"+input+"').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))")
+      }
+      assert.ok(await js("document.querySelector('.strip.range').innerText.includes('8.00 s')"))
+    }
     const source='textarea[aria-label="元プロンプト"]'
+    const original=await js("document.querySelector('.draft').value")
     for(const [mode,brief,take] of [
       ['演奏から再生成','軽快なピアノの独奏。明るく歯切れのよいスタッカート。','B'],
       ['音声化のみ','ピアノの響きを柔らかく。短い残響を加える。','C']
     ]){
       await press(mode)
+      if(duration>=16){
+        const bounds=await js("Array.from(document.querySelectorAll('.limits input'),el=>el.valueAsNumber)")
+        assert.deepEqual(bounds,[middle-4,middle+4].map(t=>Number(t.toFixed(3))))
+        console.log('LIVE RANGE',...bounds)
+      }
+      if(take==='B'){
+        assert.equal(await js("document.querySelector('.scoreChoice input')?.checked"),true)
+        assert.ok(await js("document.getElementById('scoreHint').textContent.includes('曲の頭')"))
+      }else assert.equal(await js("document.querySelector('.scoreChoice')"),null)
       await fill(source,brief)
       await capture('brief-'+take)
       await press('ACE Music v1 Flash で実行')
@@ -145,7 +169,7 @@ async function test(){
     await press('テイク B を採用')
     assert.ok(await js("document.querySelector('.draft').value.includes('スタッカート')"))
     await press('テイク A を採用')
-    assert.equal(await js("document.querySelector('.draft').value"),'Solo piano')
+    assert.equal(await js("document.querySelector('.draft').value"),original)
     return
   }
   if(jobs){
@@ -158,6 +182,17 @@ async function test(){
     }
     await click('.section:nth-child(2)')
     await press('演奏から再生成')
+    const score=()=>js("document.querySelector('.scoreChoice input')?.checked")
+    assert.equal(await score(),true)
+    await click('.scoreChoice input')
+    await press('音声化のみ')
+    assert.equal(await score(),undefined)
+    await press('演奏から再生成')
+    assert.equal(await score(),false)
+    await press('ACE Music v1 Flash で実行')
+    await cancel('ar')
+    await click('.scoreChoice input')
+    assert.equal(await score(),true)
     await click('.globalPrompt .words')
     await fill('.songText',editedSong)
     const locals=()=>js("Array.from(document.querySelectorAll('.prompts .words'),el=>el.textContent)")
@@ -523,6 +558,8 @@ async function test(){
   assert.deepEqual(await localText(),['局所指定なし'])
   assert.equal(await js("document.querySelectorAll('.wave').length"),1)
   await press('演奏から再生成')
+  assert.ok(await js("document.querySelector('.scoreChoice input').disabled"))
+  assert.ok(await js("document.getElementById('scoreHint').innerText.includes('楽譜')"))
   assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
   await click('.globalPrompt .words')
   await fill('.songText',editedSong)

@@ -105,11 +105,18 @@ def compile_score(rows, bpm, meter, key):
     return "\n".join(out)
 
 
-def read_score(text, strict=False):
+def read_score(text, strict=False, *, header_only=False):
     """Split the final ABC snapshot. Count voices separately, expanding Z<n> measure rests."""
     if not isinstance(text, str) or not text.strip() or len(text.encode("utf8")) > LIMIT or MARKERS.search(text):
         raise ValueError("ABC本文を確認してください（UTF-8、最大64 KiB）")
     text = text.strip().lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if header_only:
+        # Native scores can change meter separately for each voice after K:.
+        # Retakes only need the opening clock, never a reconstruction of the bars.
+        key_line = re.search(r"^K:.*$", text, re.M)
+        if not key_line or "|" not in text[key_line.end():]:
+            raise ValueError("ABC は K: の後に完結した小節が必要です")
+        text = text[:key_line.end()]
     def header(tag, pattern):
         found = re.findall(rf"^{tag}:[ \t]*(.*)$", text, re.M)
         if len(found) != 1 or not (m := re.fullmatch(pattern, found[0].strip())):
@@ -125,6 +132,8 @@ def read_score(text, strict=False):
     head, body = re.split(r"^K:.*$", text, flags=re.M)
     if any(not re.match(r"^(?:[A-Za-z]:|%)", line) for line in head.splitlines() if line.strip()):
         raise ValueError("ABC の音符は K: の後に記載してください")
+    if header_only:
+        return dict(bpm=bpm, meter=meter, keyscale=key)
     body = body.strip()
     sections, issues, voice, total = [], [], "Ins", 0
     def start(name):

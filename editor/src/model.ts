@@ -9,6 +9,7 @@ export interface Track {id:string; name:string; kind:string; overdub?:boolean; g
 interface Asset {
   id:string; wav:string; tokens?:string; duration:number; seed?:number; ditSeed?:number
   prompt?:string; dit?:string; model?:string;sourceAsset?:string;sourceIn?:number;sourceOut?:number;tokenDuration?:number
+  score?:string;scoreStart?:number;scoreDuration?:number
 }
 type Take = {takeGroup?:string; take?:string; active?:boolean}
 export interface Clip extends Span,Take {
@@ -39,8 +40,8 @@ export interface Project {
 }
 export interface Codes {rate:number; codes:number[]}
 export type Method = 'ar'|'dit'|'edit'
-export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number}
-type SongRun = Omit<Job,'method'|'ar'|'dit'>
+export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number;keep_score?:boolean}
+type SongRun = Omit<Job,'method'|'ar'|'dit'|'keep_score'>
 export type Proposal = {instrument:string;section:number;name:string;ar:string;dit:string;lockAr:boolean;lockDit:boolean;aiAr?:string;aiDit?:string}
 // null requests an ACE caption. A string supplies context without requesting that role.
 export type TakeRow = Span & {source:string;ar:string|null;dit:string|null}
@@ -84,6 +85,74 @@ export const asset=(p:Project,id?:string)=>p.assets.find(a=>a.id===id)
 export const tokenRatio=(p:Project,c:Clip)=>{
   const a=asset(p,c.asset)
   return a?.tokenDuration?a.tokenDuration/a.duration:1
+}
+// Match song_form.read_score(header_only=True). Changes of meter after K: are part of the music.
+function scoreClock(text:string){
+  if(typeof text!=='string'||new TextEncoder().encode(text).length>65536||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f]|<\/?(?:abc|think)>|<\|[^|]*\|>/i.test(text))return
+  const lines=text.trim().replace(/\r\n?/g,'\n').split('\n')
+  const k=lines.findIndex(line=>line.startsWith('K:'))
+  if(k<0||!lines.slice(k+1).some(line=>line.includes('|')))return
+  const head=lines.slice(0,k+1)
+  if(head.some(line=>line.trim()&&!/^(?:[A-Za-z]:|%)/.test(line)))return
+  function field(tag:string){
+    const matches=head.filter(line=>line.startsWith(tag+':'))
+    return matches.length===1?matches[0].slice(2).trim():''
+  }
+  const meter=field('M'),bpm=Number(/^(?:1\/4\s*=\s*)?([1-9]\d{0,2})(?:\.0+)?$/.exec(field('Q'))?.[1])
+  if(!(bpm>0&&bpm<=300)||!/^([1-9]\d?\/(?:2|4|8|16))$/.test(meter)||
+    !/^1\/(?:1|2|4|8|16|32|64)$/.test(field('L'))||!/^[A-G][#♯b♭]?\s*(?:m|min|minor|maj|major)?$/.test(field('K')))return
+  return {meter,bpm}
+}
+
+// Keep in sync with mm_takes.score_source via test/fixture/score-state.json.
+export function scoreState(p:Project,track:string,r:Span,bank?:ReadonlyMap<string,{tokens?:Codes}>){
+  const clips=p.clips.filter(c=>c.track===track&&c.start<r.end-1e-7).sort((a,b)=>a.start-b.start)
+  const groups=new Map<string,Clip[]>()
+  for(const c of clips){
+    if(c.end<=r.start+1e-7)continue
+    if(!groups.has(c.asset))groups.set(c.asset,[])
+    groups.get(c.asset)!.push(c)
+  }
+  function covers(rows:Clip[]){
+    let cursor=r.start
+    for(const c of rows){
+      if(c.start>cursor+.0001)break
+      cursor=Math.max(cursor,c.end)
+      if(cursor>=r.end-.0001)return true
+    }
+    return false
+  }
+  const current=(c:Clip)=>active(c)&&!c.mute
+  const candidates=p.assets.filter(a=>a.score&&a.tokens&&groups.has(a.id)).reverse()
+    .sort((a,b)=>Number(groups.get(b.id)!.some(current))-Number(groups.get(a.id)!.some(current)))
+  let reason='選択範囲全体に対応する楽譜と演奏トークンがありません。'
+  for(const a of candidates){
+    const rows=groups.get(a.id)!,origin=a.scoreStart??0
+    if(!covers(rows))continue
+    if(!Number.isFinite(origin)||!covers(rows.filter(c=>Math.abs(c.start-origin-c.in)<=.0001&&Math.abs(c.end-origin-c.out)<=.0001))){
+      reason='移動・複製・伸縮した演奏は楽譜と位置が合いません。'
+      continue
+    }
+    const head=scoreClock(a.score!)
+    if(!head){reason='元の楽譜の先頭を読み取れません。';continue}
+    if(head.bpm!==p.bpm||head.meter!==p.meter){reason='曲のテンポまたは拍子が楽譜の先頭と異なります。';continue}
+    const assets=new Map(p.assets.map(a=>[a.id,a]))
+    const gap={available:false,reason:'曲の頭から選択範囲までの演奏トークンが途切れています。'}
+    let cursor=0
+    for(const c of clips){
+      if(c.start>=r.start-1e-7)break
+      if(!current(c)||c.end<=1e-7)continue
+      const src=assets.get(c.asset)
+      if(!src?.tokens||c.start>cursor+.0001)return gap
+      const to=Math.min(c.end,r.start)
+      const count=bank?.get(c.asset)?.tokens?.codes.length
+      if(to>cursor&&count!=null&&sourceAt(c,to)*25*(src.tokenDuration??src.duration)/src.duration>count+1)return gap
+      cursor=Math.max(cursor,to)
+    }
+    return cursor<r.start-.0001?gap:{available:true,reason:''}
+  }
+  return {available:false,reason}
 }
 export const bar=(p:Pick<Project,'bpm'|'meter'>)=>{
   const [n,d]=p.meter.split('/').map(Number)

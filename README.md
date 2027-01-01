@@ -2,7 +2,7 @@
 
 曲のどこで、どの楽器が、どう変わるかを言葉で指示して作曲し、そのまま編集できる Windows 用のツールです。生成も編集も自分の PC で動きます。
 
-音楽の生成には [ACE Music](https://acemusic.ai) v1 Flash を使います。
+音楽の生成には [ACE Music](https://acemusic.ai) v1 Flash を使います。[導入する版と実行環境](engine/ACE.md)を固定しています。
 
 > **English** — Cuelody is a local composer and editor for Windows. Describe a song section by section and instrument by instrument, generate it with [ACE Music](https://acemusic.ai) v1 Flash on an AMD Radeon GPU, then edit the result on a timeline. It works from the desktop editor, the `cuelody` command, Claude Code and Codex. The documentation and the interface are in Japanese.
 
