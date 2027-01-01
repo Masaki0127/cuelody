@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Cuelody 作曲 API",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "ローカルの新曲用。operationId は cuelody MCP のツール名。HTTP は組み込み用で自動起動しない。"
   },
   "paths": {

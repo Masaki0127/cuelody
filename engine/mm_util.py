@@ -11,7 +11,7 @@ from pathlib import Path
 import uuid
 
 NAME = "Cuelody"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 ACE_VERSION = "0.4.4"
 ACE_MODEL = dict(model="ACE Music v1 Flash", version=ACE_VERSION)
 ACE_CLI_SHA = "cf5d87c6866172cfea4a942f40f95575cfbcc2a7defe31ac2bb952de9c9bb1f3"

@@ -15,14 +15,14 @@ Windows の PowerShell で実行します。Windows に付属の Windows PowerSh
 Python を別に入れる必要はありません。作曲には空き容量が約30 GB 必要です。
 
 ```powershell
-git clone https://github.com/Masaki0127/cuelody.git
+git clone --branch v2.2.0 https://github.com/Masaki0127/cuelody.git
 ```
 
 ```powershell
 cd cuelody
 ```
 
-以降のコマンドは、このフォルダーで実行します。
+以降のコマンドは、このフォルダーで実行します。安定版のタグを指定しているため、Git は `detached HEAD` と表示します。この状態で導入できます。
 
 ## 2. 基本環境
 
@@ -137,10 +137,10 @@ node node_modules/electron/install.js
 npm.cmd run dist
 ```
 
-`editor\dist` に `Cuelody 2.1.0\Cuelody.exe` と、配布用の ZIP ができます。Electron 本体は2行目の `install.js` で取得します。
+`editor\dist` に `Cuelody 2.2.0\Cuelody.exe` と、配布用の ZIP ができます。Electron 本体は2行目の `install.js` で取得します。
 
 - 起動　`editor\Launch.cmd`
-- `.aim` をダブルクリックで開く　`editor\dist\Cuelody 2.1.0\Register.cmd`
+- `.aim` をダブルクリックで開く　`editor\dist\Cuelody 2.2.0\Register.cmd`
 - ビルドせずに試す　`npm.cmd start`
 
 実行ファイルは未署名です。ほかの PC で初めて開くと、Windows の確認画面が出ることがあります。
@@ -175,10 +175,11 @@ npm.cmd test
 cuelody status
 ```
 
-ACE Music のサービスが待機中なら、更新前に `cuelody stop --wait` で停止してください。
+ACE Music のサービスが待機中なら、更新前に `cuelody stop --wait` で停止してください。導入に使ったリポジトリの直下で、[タグ一覧](https://github.com/Masaki0127/cuelody/tags)から使いたい版を指定します。次は v2.2.0 に更新する例です。
 
 ```powershell
-git pull
+git fetch origin --tags
+git switch --detach v2.2.0
 ```
 
 ```powershell
@@ -192,6 +193,13 @@ uv run engine/setup_ace.py
 ```
 
 v0.4.3 から v0.4.4 へは、既存の重みを照合して再利用します。CLI と Python パッケージを一緒に更新してください。途中で止まった場合は同じコマンドで再開できます。既存の CLI がどちらの公式配布物とも一致しないときは上書きを中止します。
+
+### 開発用と本番用を分ける
+
+- 開発では別のフォルダーに通常の `git clone` で `main` を取得し、変更ごとに `feature/機能名` などのブランチを作ります。テストを通してから `main` に統合します。
+- 本番では動作確認済みのコミットを `v2.2.0` のようなタグで固定します。公開したタグは動かさず、修正には新しい番号を付けます。Cuelody と ACE Music の版は別々に管理します。
+- 本番用 Editor は ZIP をリポジトリの外に展開し、その中の `Register.cmd` を実行します。`CUELODY_HOME` を未設定にすると、導入済みのエンジンを使います。更新時も新しいフォルダーで再登録します。
+- フォルダーを分けても、通常の `setup.py` や `setup_ace.py` は同じユーザーの導入先を更新します。開発用にエンジンや ACE Music を入れ替えるときは、別の Windows ユーザーなど、導入先も分けた環境で検証します。
 
 ## 8. 登録の解除と削除
 

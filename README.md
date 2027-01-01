@@ -30,10 +30,10 @@
 
 ## 導入
 
-PowerShell で実行します。詳しい説明、確認方法、困ったときの対処は [docs/SETUP.md](docs/SETUP.md) にあります。
+PowerShell で実行します。以下は安定版 `v2.2.0` を使う手順です。詳しい説明、確認方法、困ったときの対処は [docs/SETUP.md](docs/SETUP.md) にあります。
 
 ```powershell
-git clone https://github.com/Masaki0127/cuelody.git
+git clone --branch v2.2.0 https://github.com/Masaki0127/cuelody.git
 ```
 ```powershell
 cd cuelody
@@ -66,7 +66,7 @@ cd cuelody
    npm.cmd run dist
    ```
 
-   `editor\dist\Cuelody 2.1.0\Cuelody.exe` ができます。
+   `editor\dist\Cuelody 2.2.0\Cuelody.exe` ができます。
 
 ## 使い方
 

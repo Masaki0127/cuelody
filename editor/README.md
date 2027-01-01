@@ -37,7 +37,7 @@ Windows x64 専用の日本語エディターです。音楽の生成には [ACE
 
 Cuelody の .aim は v2 形式です。前身の Music Make 2 で保存したファイルもそのまま開けます。v1 形式のファイルは開けません。
 
-- ビルド後は `editor\Launch.cmd` または `editor\dist\Cuelody 2.1.0\Cuelody.exe` で起動します。別の場所に置く場合は ZIP を展開し、フォルダーごと移動してください。
+- ビルド後は `editor\Launch.cmd` または `editor\dist\Cuelody 2.2.0\Cuelody.exe` で起動します。別の場所に置く場合は ZIP を展開し、フォルダーごと移動してください。
 - `Register.cmd` を実行すると、このユーザーにだけ `.aim` の関連付けを登録し、同じフォルダーにショートカットを作ります。すでに別のアプリが登録されている場合は既定の設定を保持します。「プログラムから開く」から Cuelody を選択できます。登録したコピーを移動する前に、同じフォルダーで `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Register.ps1 -Remove` を実行すると登録を解除できます。
 - ファイルをダブルクリックすると既存のウィンドウに引き継ぎます。未保存の変更がある場合は保存するかを確認します。
 - 編集には、[導入手順](../docs/SETUP.md) の基本環境（`uv run engine/setup.py`）が必要です。エンジンは、環境変数 `CUELODY_HOME` で指定したリポジトリ、Editor をビルドしたリポジトリ、導入先 `%LOCALAPPDATA%\Cuelody\app` の順に探します。環境変数には信頼できるフォルダーを指定してください。
@@ -151,6 +151,6 @@ npm.cmd run dist
 
 `npm.cmd test` は型検査、編集ロジックの検査、開発用 Electron での画面検査を行います。画面検査は実際のエンジンを呼ぶため、先に基本環境を導入してください。テスト用の曲を `test/results` に作り、専用のユーザーデータを使います。生成の検査では、GPU を呼び出さないテスト専用のエンジンで引数、トークンの抽出、進捗、キャンセルを確認します。意図的な未登録素材の拒否やキャンセルがコンソールに表示されます。
 
-`npm.cmd run dist` は `dist\Cuelody 2.1.0` と `dist\Cuelody-2.1.0-win-x64.zip` を作ります。同じ場所の Cuelody.exe が動いていたら先に終了してください。実行ファイルは未署名です。
+`npm.cmd run dist` は `dist\Cuelody 2.2.0` と `dist\Cuelody-2.2.0-win-x64.zip` を作ります。同じ場所の Cuelody.exe が動いていたら先に終了してください。実行ファイルは未署名です。
 
 ローカル ACE での再生成検査はビルド後に `.\node_modules\.bin\electron.cmd test/smoke.cjs --ace-take` を実行します。専用のテスト曲で「演奏から再生成」「音声化のみ」を順に実行し、テイクを切り替えて元プロンプトを確認します。

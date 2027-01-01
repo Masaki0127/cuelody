@@ -35,6 +35,13 @@ class ContractTests(unittest.IsolatedAsyncioTestCase):
     def request(self, mode="continuous"):
         return dict(workspace_dir=str(self.ws), mode="music", options=contract.example(mode))
 
+    def test_editor_and_engine_versions_match(self):
+        editor = Path(__file__).resolve().parents[1] / "editor"
+        package = json.loads((editor / "package.json").read_text("utf8"))
+        lock = json.loads((editor / "package-lock.json").read_text("utf8"))
+        for metadata in (package, lock, lock["packages"][""]):
+            self.assertEqual(metadata["version"], contract.VERSION)
+
     def test_schemas_and_examples(self):
         self.assertEqual(contract.openapi(), contract.read_doc("openapi.json"))
         self.assertEqual(contract.request_schema(), contract.read_doc("request.schema.json"))
