@@ -1,7 +1,7 @@
 import {tr} from './i18n.ts'
 import {useMemo} from 'react'
 import {ArrowLeft,ArrowRight,Check,Copy,FilePlus2,Headphones,History,LockKeyhole,LockKeyholeOpen,MoveHorizontal,Music2,Plus,RotateCcw,Scissors,Shuffle,Sparkles,Trash2} from 'lucide-react'
-import {trackLabel,active,asset,bar,clamp,compositionPrompt,globalPrompt,kinds,len,localPrompts,net,overlaps,params,sourceAt,time,tokenRatio,shortPrompt,instructions,takeRequests,updatePrompts} from './model.ts'
+import {trackLabel,sectionLabel,active,asset,bar,clamp,compositionPrompt,globalPrompt,kinds,len,localPrompts,net,overlaps,params,sourceAt,time,tokenRatio,shortPrompt,instructions,takeRequests,updatePrompts} from './model.ts'
 import {strategyLabels,usesScore,type Clip,type Hit,type Param,type Strategy} from './model.ts'
 import {estimate} from './audio.ts'
 import {Btn,Field,Num,kindLabel,sectionColor} from './controls.tsx'
@@ -21,7 +21,7 @@ export function SectionPanel({s}:Props){
     <div className="inside">
       {q?<><div className="row">
         <b className="sectionNum" style={{color:sectionColor(i)}}>{String(i+1).padStart(2,'0')}</b>
-        <input className="name" aria-label={tr("曲の構成での名前")} value={q.name} onChange={e=>set('name',e.target.value)}/>
+        <input className="name" aria-label={tr("曲の構成での名前")} value={sectionLabel(q.name)} onChange={e=>set('name',e.target.value)}/>
         <Num label={tr("この部分の長さ")} min={.01} max={512} value={len(q)/bar(p)} step={1} unit={tr("小節")} onChange={v=>s.arrange('resize',v*bar(p))}/>
       </div>
       <div className="row actions">
@@ -40,7 +40,7 @@ export function SectionPanel({s}:Props){
         <div>{tr("初回生成時の AR 切替　")}{time(q.switchAt)}</div>
         {q.alpha&&q.correctionStop!=null?<div>α {q.alpha}　{time(q.targetToken/25)} 〜 {time(q.correctionStop)}</div>:<div>{tr("確率補正なし")}</div>}
       </div>}
-      {q.variation_of&&<small>{tr("参照元　")}{p.sections.find(a=>a.id===q.variation_of)?.name||q.variation_of}</small>}
+      {q.variation_of&&<small>{tr("参照元　")}{sectionLabel(p.sections.find(a=>a.id===q.variation_of)?.name)||q.variation_of}</small>}
       </>:<p className="empty">{tr("タイムラインをドラッグして、選択範囲に構成を登録できます。")}</p>}
     </div>
   </aside>
@@ -78,7 +78,7 @@ function PromptPanel({s}:Props){
   }
   if(drums)return <>
     <div className="row promptTabs">{tabs}</div>
-    {local.map(({span,section,sectionCue})=>sectionCue&&<p key={span.start}>{section?.name}　{sectionCue}</p>)}
+    {local.map(({span,section,sectionCue})=>sectionCue&&<p key={span.start}>{sectionLabel(section?.name)}　{sectionCue}</p>)}
     <small>{tr("「打点」で位置、音、強さを編集できます。")}</small>
   </>
   const rows=s.promptRows,review=takeRequests(rows,'both'),ditOnly=s.method==='dit'
@@ -119,7 +119,7 @@ function PromptPanel({s}:Props){
         {changed&&<Btn tip={tr("元プロンプトの変更を取り消す")} onClick={()=>s.setSource()}><RotateCcw/>{tr("元に戻す")}</Btn>}
       </div>
       {mixed&&<details><summary>{tr("区間ごとの指示（")}{local.length}{tr("件）")}</summary>
-        {local.map(({source,section,span,scope})=><p key={span.start}>{section?.name||time(span.start)}　{scope==='rest'?tr("休止"):source||tr("未入力")}</p>)}</details>}
+        {local.map(({source,section,span,scope})=><p key={span.start}>{sectionLabel(section?.name)||time(span.start)}　{scope==='rest'?tr("休止"):source||tr("未入力")}</p>)}</details>}
       {local.length===1&&local[0].sectionCue&&local[0].sectionCue!==local[0].source&&
         <details><summary>{tr("作曲時の区間全体の指示")}</summary><p>{local[0].sectionCue}</p></details>}
       {local[0].trackCue&&local[0].trackCue!==local[0].source&&

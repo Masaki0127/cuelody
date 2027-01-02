@@ -43,6 +43,8 @@ class Languages(unittest.TestCase):
             self.assertEqual(entries.keys(), english.keys())
             for key, text in entries.items():
                 self.assertTrue(text.strip(), (lang, key))
+                if "docs/SETUP.md" in key:
+                    self.assertIn(f"docs/SETUP.{lang}.md", text)
                 slots = r"\{\d+\}|%[sdf]"
                 self.assertEqual(sorted(re.findall(slots, key)), sorted(re.findall(slots, text)), (lang, key))
         for path in [*HERE.glob("*.py"), HERE.parent/"tools/compare_cover.py"]:
@@ -122,6 +124,31 @@ class Languages(unittest.TestCase):
             self.assertTrue(o["plan"]["tracks"][1]["drum"])
             self.assertEqual(o["plan"]["tracks"][0]["name"], "鋼琴")
         self.assertEqual(mm_plan.INSTRUMENT_LABELS["鋼琴"], "piano")
+
+    def test_default_instruments_have_planner_labels_in_each_language(self):
+        for lang in i18n.LANGUAGES:
+            with self.subTest(lang=lang), patch.dict(os.environ, CUELODY_LANG=lang):
+                names = [i18n.tr(key) for key in ("ピアノ", "弦", "ドラム")]
+                opts = composition.prepare(dict(prompt="Soft", seed=0, instruments=names,
+                                                structure=[dict(name="A", bars=4)]))
+                inputs = [(cell["instrument"], q["input"].split(".")[0].lower())
+                          for cell, role, q in mm_plan.queries(opts, mm_plan.cells(opts)) if role == "Ar"]
+                self.assertEqual(inputs, list(zip(names, ("solo piano", "solo strings", "solo drums"))))
+
+    def test_range_ends_are_not_new_cues(self):
+        for prompt, quiet in (
+            ("第1小節から第8小節は静かに、第9小節から力強く", "静かに"),
+            ("第1小節から第8小節まで静かに、第9小節目で力強く", "静かに"),
+            ("从第1小节到第8小节安静，第9小节加入鼓", "安静"),
+            ("從第一小節至 第八小節安靜，第九小節加入鼓", "安靜"),
+            ("第0秒〜第15秒は静かに、第16秒から力強く", "静かに"),
+        ):
+            with self.subTest(prompt=prompt):
+                opts = composition.prepare(dict(prompt=prompt, bpm=120, duration=30))
+                self.assertEqual([r["start"] for r in opts["structure"]], [0, 16])
+                self.assertIn(quiet, opts["structure"][0]["cue"])
+        for prompt in ("第8小節の旋律を繰り返す", "第8小節まで静かに", "第30秒までは静かに"):
+            self.assertFalse(composition.wants_table(prompt), prompt)
 
     def test_request_ids_do_not_depend_on_translated_defaults(self):
         for mode in ("continuous", "arrangement"):

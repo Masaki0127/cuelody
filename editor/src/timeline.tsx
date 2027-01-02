@@ -1,7 +1,7 @@
 import {locale,tr} from './i18n.ts'
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent as PE,type ReactNode} from 'react'
 import {Activity,AudioLines,Barcode,Drum,Globe,GripVertical,LockKeyhole,MessageSquareText,Piano,ScanLine,SlidersHorizontal,Sparkles,SquaresUnite,Timer} from 'lucide-react'
-import {trackLabel,active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt,strategyLabels,usesScore} from './model.ts'
+import {trackLabel,sectionLabel,active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt,strategyLabels,usesScore} from './model.ts'
 import type {Clip,Span,Track} from './model.ts'
 import {amp,envelope,muted,sources} from './audio.ts'
 import {Btn,sectionColor} from './controls.tsx'
@@ -289,7 +289,7 @@ function PromptLanes({s}:Props){
         if(!overlaps(span,view))return null
         const text=scope==='rest'?tr("休止"):scope==='global'?tr("全体を参照"):scope==='empty'?tr("局所指定なし"):
           scope==='draft'?tr("下書き ・ ")+(source||tr("未入力")):scope==='track'?tr("楽器共通 ・ ")+source:source
-        const title=[(section?.name||'')+'  '+time(span.start)+' – '+time(span.end),text,
+        const title=[sectionLabel(section?.name)+'  '+time(span.start)+' – '+time(span.end),text,
           sectionCue&&sectionCue!==source&&tr("区間全体　")+sectionCue,
           partCue&&partCue!==source&&tr("楽器の指示　")+partCue,
           trackCue&&trackCue!==source&&tr("楽器共通　")+trackCue].filter(Boolean).join('\n')
@@ -366,10 +366,10 @@ export function Timeline({s}:Props){
     <div className="lane map" style={{marginRight:gutter}}>
       <RowLabel><SquaresUnite/>{tr("曲の構成")}<small>{p.sections.length}</small></RowLabel>
       <div className="bed">
-        {p.sections.map((q,i)=><button key={q.id} title={q.name+'  '+time(q.start)+' – '+time(q.end)} aria-pressed={q.id===s.sectionId}
+        {p.sections.map((q,i)=><button key={q.id} title={sectionLabel(q.name)+'  '+time(q.start)+' – '+time(q.end)} aria-pressed={q.id===s.sectionId}
           className="section" style={{...tone(sectionColor(i)),left:q.start/p.duration*100+'%',width:len(q)/p.duration*100+'%'}}
           onClick={()=>{s.select(q);if(s.zoom>1)s.magnify(s.zoom,q.start+len(q)*.5)}}>
-          {len(q)/p.duration>.085&&<span>{String(i+1).padStart(2,'0')}</span>}{q.name}
+          {len(q)/p.duration>.085&&<span>{String(i+1).padStart(2,'0')}</span>}{sectionLabel(q.name)}
         </button>)}
         {s.zoom>1&&<div className="viewport" style={{left:s.left/p.duration*100+'%',width:100/s.zoom+'%'}}/>}
         <div className="cursor" style={{left:s.position/p.duration*100+'%'}}/>

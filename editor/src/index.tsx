@@ -2,7 +2,7 @@ import {tr,locale,setLocale,languages,type Choice} from './i18n.ts'
 import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Languages,ArrowRight,AudioLines,Blend,Check,ChevronDown,CircleHelp,Clock3,Disc3,Download,FileAudio,FilePlus2,FolderOpen,Guitar,Headphones,History,ListMusic,LoaderCircle,Minus,Music2,Palette,Pause,Play,Plus,Redo2,Repeat2,Save,SaveAll,Scan,Settings2,Shuffle,SkipBack,Square,Star,Trash2,Undo2,Volume2,WandSparkles,X} from 'lucide-react'
-import {trackLabel,bar,beatAt,clamp,globalPrompt,instructions,len,round,time,strategyLabels,usesStyle} from './model.ts'
+import {trackLabel,sectionLabel,proposalLabel,bar,beatAt,clamp,globalPrompt,instructions,len,round,time,strategyLabels,usesStyle} from './model.ts'
 import type {Compose,Instrument,Method,Proposal,Part,Strategy} from './model.ts'
 import {Btn,Field,Logo,Num,sectionColor} from './controls.tsx'
 import {Inspector,SectionPanel,Takes} from './inspector.tsx'
@@ -102,7 +102,7 @@ function StyleReference(){
     {part&&src&&range?<>
       <span className="refName" title={src.file}>{src.file}</span>
       {src.parts.length>1&&<select aria-label={tr("参照する演奏")} value={range.part} onChange={e=>s.setPassage(Number(e.target.value))}>
-        {src.parts.map((p,i)=><option key={i} value={i}>{p.name} · {time(p.start)}</option>)}
+        {src.parts.map((p,i)=><option key={i} value={i}>{trackLabel(p)} · {time(p.start)}</option>)}
       </select>}
       <Field label={tr("開始")}><Num label={tr("参照の開始位置")} min={part.start} max={part.start+(part.frames-1)/25}
         step={.04} unit={tr("秒")} value={part.start+range.offset/25} onChange={v=>s.setPassage(range.part,(v-part.start)*25,range.frames)}/></Field>
@@ -263,12 +263,12 @@ function useProposals(shape:string,request:(items:Proposal[]|undefined,rethink:b
     if(review.length)return <Modal title={tr("生成前のプロンプト確認")} close={back} wide>
       <div className="composeHint">{tr("手修正した文は自動で固定します。再提案は固定していない欄だけを更新します。")}</div>
       {review.map((item,i)=><div className="proposal" key={i}>
-        <strong>{item.instrument==='合奏'?tr("合奏"):item.section===-1?tr("ドラム"):item.instrument}　·　{item.name}</strong>
+        <strong>{proposalLabel(item)}</strong>
         {(['ar','dit'] as const).map(k=>{
           const lock=k==='ar'?'lockAr':'lockDit'
           return <div key={k}><div className="row"><small>{k==='ar'?tr("AR　演奏"):tr("DiT　音声化")}</small><span className="grow"/>
             <Btn tip={item[lock]?tr("固定を解除"):tr("文を固定")} disabled={!item[k].trim()} on={item[lock]} onClick={()=>revise(i,{[lock]:!item[lock]})}>{item[lock]?tr("固定中"):tr("自動")}</Btn></div>
-            <textarea rows={3} aria-label={item.name+' '+item.instrument+' '+k} value={item[k]} maxLength={2048}
+            <textarea rows={3} aria-label={proposalLabel(item)+' '+k} value={item[k]} maxLength={2048}
               onChange={e=>revise(i,{[k]:e.target.value,[lock]:!!e.target.value.trim()})}/></div>
         })}
       </div>)}
@@ -327,9 +327,9 @@ function AddInstrument(){
     {rows.length>0&&<details className="parts overdub"><summary>{tr("曲の途中で指示を切り替える・休止する")}</summary>
       <small>{tr("演奏する部分にチェックを入れます。チェックを外すと、その部分だけ休止します。")}</small>
       {rows.map(r=><div key={r.id} className="row">
-        <label title={r.name}><input type="checkbox" checked={!parts[r.id]?.rest} onChange={e=>patch(r.id,{rest:!e.target.checked})}/>
-          <span>{r.name}<small>{time(Math.max(span.start,r.start))} ～ {time(Math.min(span.end,r.end))}</small></span></label>
-        {parts[r.id]?.rest?<small>{tr("休止")}</small>:<input aria-label={r.name+tr(" の追加演奏")} placeholder={tr("この部分だけの指示（任意）")} maxLength={2048}
+        <label title={sectionLabel(r.name)}><input type="checkbox" checked={!parts[r.id]?.rest} onChange={e=>patch(r.id,{rest:!e.target.checked})}/>
+          <span>{sectionLabel(r.name)}<small>{time(Math.max(span.start,r.start))} ～ {time(Math.min(span.end,r.end))}</small></span></label>
+        {parts[r.id]?.rest?<small>{tr("休止")}</small>:<input aria-label={sectionLabel(r.name)+tr(" の追加演奏")} placeholder={tr("この部分だけの指示（任意）")} maxLength={2048}
           value={parts[r.id]?.cue||''} onChange={e=>patch(r.id,{cue:e.target.value})}/>}
       </div>)}
     </details>}
@@ -504,7 +504,7 @@ function SongDialog(){
         {rows.map(({name,span,scope,source:brief,lockAr,lockDit,ar,dit})=>{
           const text=preview&&instructions(preview,track.id,span.start)
           return <div className="songPart" key={span.start}>
-            <div className="row"><b>{name||trackLabel(track)}</b><small>{time(span.start)} – {time(span.end)}</small>
+            <div className="row"><b>{sectionLabel(name)||trackLabel(track)}</b><small>{time(span.start)} – {time(span.end)}</small>
               <span className="grow"/>{lockAr&&<small>{tr("AR 固定")}</small>}{lockDit&&<small>{tr("DiT 固定")}</small>}</div>
             <p>{scope==='global'?tr("全体を参照"):brief||tr("未入力")}</p>
             {(text||lockAr)&&<p className="caption"><b>AR</b>{text?.draftAr??ar}</p>}

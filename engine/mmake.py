@@ -178,7 +178,8 @@ def _one(model, folder, a):
     model["clips"]=[{"id":"clip1","track":"main","asset":a["id"],"start":0,"end":d,"in":0,"out":d,
                       "active":True,"gain":0,"locked":False,"fadeIn":0,"fadeOut":0}]
     bar=bar_seconds(model["meter"],model["bpm"])
-    model["sections"]=[dict(id="s1",name=tr("全曲"),start=0,end=d,bars=max(1,math.ceil(d/bar-1e-7)),cue=a.get("prompt",""))]
+    # Section names also enter the ACE planner prompt. Localize only the display label.
+    model["sections"]=[dict(id="s1",name="全曲",start=0,end=d,bars=max(1,math.ceil(d/bar-1e-7)),cue=a.get("prompt",""))]
     model["prompts"]=[dict(id="pr1",track="main",start=0,end=d,ar=a.get("prompt",""),dit=a.get("dit",""),history=4,alpha=0,lockAr=False,lockDit=False,asset=a["id"])]
     model["plan"]={"prompt":a.get("prompt",""),"source":"ACE" if a.get("tokens") else "import"}
     model["history"]=[dict(action="generate" if a.get("tokens") else "import",seed=a.get("seed"))]

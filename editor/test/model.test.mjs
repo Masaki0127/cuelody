@@ -3,7 +3,7 @@ import {setLocale,isChoice,systemLanguage,tr} from '../src/i18n.ts'
 setLocale('ja')
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {scoreState,trackLabel,takeOptions,usesScore,usesStyle,strategyLabels} from '../src/model.ts'
+import {scoreState,trackLabel,sectionLabel,proposalLabel,takeOptions,usesScore,usesStyle,strategyLabels} from '../src/model.ts'
 import {arrange,bar,changeClip,choose,curve,draft,instructions,mark,normalize,point,round,setContrast,setLock,shortPrompt,sourceAt,split,tokenRatio,transfer,updatePrompts,valueAt} from '../src/model.ts'
 import {applyProposals,compositionPrompt,globalPrompt,localPrompts,promptRows,promptSource,setGlobalPrompt,songPlan,songRuns,sourceDraft,takeRequests} from '../src/model.ts'
 const mk=()=>normalize({
@@ -363,10 +363,18 @@ test('Editor catalogs, built-in track labels and project data are independent',(
       setLocale(lang)
       for(const [key,value] of Object.entries(messages)){
         assert.ok(value.trim(),key)
+        if(key.includes('docs/SETUP.md'))assert.ok(value.includes('docs/SETUP.'+lang+'.md'),value)
         assert.equal(tr(key),value)
       }
       assert.equal(trackLabel(p.tracks[1]),messages['ドラム'])
       assert.equal(trackLabel({kind:'audio',name:'ドラム'}),'ドラム')
+      assert.equal(trackLabel({name:'合奏'}),messages['合奏'])
+      assert.equal(sectionLabel('全曲'),messages['全曲'])
+      assert.equal(sectionLabel('選択範囲'),messages['選択範囲'])
+      assert.equal(sectionLabel('区間 12'),messages['区間 {0}'].replace('{0}','12'))
+      assert.equal(sectionLabel('区間 12 · Coda'),'区間 12 · Coda')
+      assert.equal(proposalLabel({section:-1,instrument:'ドラム',name:'打点用素材'}),messages['ドラム']+'　·　'+messages['打点用素材'])
+      assert.equal(proposalLabel({section:0,instrument:'合奏',name:'打点用素材'}),messages['合奏']+'　·　打点用素材')
       assert.equal(JSON.stringify(p),before)
     }
   }finally{setLocale('ja')}

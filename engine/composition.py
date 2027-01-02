@@ -21,7 +21,8 @@ META_FIELDS = {"source", "concept", "intent", "checks", "drum_ar", "drum_dit", "
 ZH_NUMBER = r"(?:\d+(?:\.\d+)?|[零〇一二两兩三四五六七八九十百]{1,7})"
 ZH_DIGITS = str.maketrans("零〇一二两兩三四五六七八九", "0012223456789")
 TIME_CUE = re.compile(
-    rf"(?:[从從在]\s*)?第\s*(?P<ordinal>{ZH_NUMBER})\s*(?P<ordinal_unit>小[节節](?!目)|秒(?!目))"
+    rf"(?:[从從在]\s*)?第\s*(?P<ordinal>{ZH_NUMBER})\s*(?P<ordinal_unit>小[节節]|秒)"
+    r"(?!\s*(?:目|は|まで|の|間|も|が|を|と))"
     rf"|(?:[从從在]\s*)?(?P<zh>{ZH_NUMBER})\s*(?P<zh_unit>小[节節]|秒)"
     r"(?=起|[开開]始|[后後]加入|[时時]加入|加入|切[换換])"
     r"|(?:第\s*)?(?P<ja>\d+(?:\.\d+)?)\s*(?P<ja_unit>小節目|秒目|小節(?=で|から|に|後|時|付近|[〜~\-:])"
@@ -51,9 +52,19 @@ def _checks(value):
     return [_text(s, "checks", 240) for s in value]
 
 
+def time_cues(prompt):
+    """Keep a range end in the preceding instruction, even across whitespace."""
+    previous = None
+    for match in TIME_CUE.finditer(prompt):
+        if previous and prompt[previous.end():match.start()].strip() in ("から", "到", "至", "〜", "~", "-", "–", "—"):
+            continue
+        yield match
+        previous = match
+
+
 def wants_table(prompt):
     prompt = unicodedata.normalize("NFKC",prompt)
-    return bool(DELEGATED.search(prompt) or TIME_CUE.search(prompt))
+    return bool(DELEGATED.search(prompt) or next(time_cues(prompt), None))
 
 
 def cue_seconds(match, bar):
@@ -78,7 +89,7 @@ def cue_seconds(match, bar):
 def timed_rows(o, prompt, bar):
     """Extract timing and verbatim user cues, without writing performance directions."""
     events={}
-    matches=list(TIME_CUE.finditer(prompt))
+    matches=list(time_cues(prompt))
     for i,m in enumerate(matches):
         at=cue_seconds(m, bar)
         if at<0:raise ValueError(tr("小節番号は1からです"))

@@ -9,10 +9,16 @@ interface Section extends Span {
 export interface Track {id:string; name:string; kind:string; overdub?:boolean; gain?:number; mute?:boolean; solo?:boolean}
 
 // These two labels are also engine identifiers. Only translate them for display.
-export function trackLabel(track?:Track){
+export function trackLabel(track?:{name:string;kind?:string}){
   if(track?.kind==='drums' && track.name==='ドラム')return tr("ドラム")
   if(track?.name==='合奏')return tr("合奏")
   return track?.name??''
+}
+// Keep the stored section name intact for the planner and for section references.
+export function sectionLabel(name=''){
+  if(name==='全曲'||name==='選択範囲')return tr(name)
+  const number=/^区間 ([1-9]\d*)$/.exec(name)?.[1]
+  return number?tr("区間 {0}").replace('{0}',number):name
 }
 interface Asset {
   id:string; wav:string; tokens?:string; duration:number; seed?:number; ditSeed?:number
@@ -68,6 +74,11 @@ export function takeOptions(preference:Strategy,score:{available:boolean;reason:
   return {available,strategy,recommended,reason}
 }
 export type Proposal = {instrument:string;section:number;name:string;ar:string;dit:string;lockAr:boolean;lockDit:boolean;aiAr?:string;aiDit?:string}
+export function proposalLabel(item:Proposal){
+  const drums=item.section===-1
+  const instrument=drums?tr("ドラム"):trackLabel({name:item.instrument})
+  return instrument+'　·　'+(drums?tr("打点用素材"):sectionLabel(item.name))
+}
 // null requests an ACE caption. A string supplies context without requesting that role.
 export type TakeRow = Span & {source:string;ar:string|null;dit:string|null}
 export type TakePlan = {track:string;seed:number;rows:TakeRow[];wholeSong?:boolean}

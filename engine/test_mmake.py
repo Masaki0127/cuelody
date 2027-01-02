@@ -402,6 +402,23 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(self.m["prompts"][1]["draftDit"],"Hand fixed")
         self.assertNotIn("draftAr",self.m["prompts"][0])
 
+    def test_imported_and_unmarked_take_inputs_are_language_independent(self):
+        take=dict(track="main",seed=3,rows=[dict(start=.2,end=1.2,source="gentle chords",ar=None,dit=None)])
+        inputs=[]
+        def run(folder):
+            queries=mm.read_json(folder/"request.json")["queries"]
+            inputs.append([(q["input"],q["seed"]) for q in queries])
+            mm.write_json(folder/"answers.json",["ar","dit"])
+        for lang in ("ja","en","zh-CN","zh-TW"):
+            with patch.dict("os.environ",CUELODY_LANG=lang):
+                model=mm.import_wav(self.raw,self.root/lang)
+                mm_plan.resolve_take(model,take,run)
+                model["sections"]=[]
+                mm_plan.resolve_take(model,take,run)
+        self.assertIn("Section: 全曲",inputs[0][0][0])
+        self.assertIn("Section: 選択範囲",inputs[1][0][0])
+        self.assertEqual(inputs,inputs[:2]*4)
+
     def test_take_planning_batches_only_needed_roles(self):
         m=self.m
         m["plan"].update(prompt="whole song",harmony="G Am")

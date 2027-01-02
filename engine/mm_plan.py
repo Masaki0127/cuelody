@@ -19,7 +19,7 @@ INSTRUMENT_LABELS={"ピアノ":"piano","弦":"strings","バイオリン":"violin
                    "クラリネット":"clarinet","ハープ":"harp","オルガン":"organ","ホルン":"French horn",
                    "エレキギター":"electric guitar","エレキベース":"bass guitar","アコギ":"acoustic guitar"}
 INSTRUMENT_LABELS.update({
-    "钢琴":"piano", "鋼琴":"piano", "弦乐":"strings", "弦樂":"strings", "小提琴":"violin",
+    "钢琴":"piano", "鋼琴":"piano", "弦乐":"strings", "弦樂":"strings", "絃樂":"strings", "小提琴":"violin",
     "吉他":"guitar", "吉它":"guitar", "贝斯":"bass", "貝斯":"bass", "长笛":"flute", "長笛":"flute",
     "小号":"trumpet", "小號":"trumpet", "大提琴":"cello", "竖琴":"harp", "豎琴":"harp",
     "电吉他":"electric guitar", "電吉他":"electric guitar", "萨克斯":"saxophone", "薩克斯風":"saxophone",
@@ -127,7 +127,7 @@ def prepare(o,plan,rows,core,bar,fallback_duration):
 def _rows(o):
     # Native ACE uses one pair even when a supplied ABC score contains markers.
     if o.get("composition_mode","standard")=="standard":
-        return [dict(name=tr("全曲"),cue="")]
+        return [dict(name="全曲",cue="")]
     return o["structure"]
 
 
@@ -259,6 +259,10 @@ def queries(o,items,rethink=False):
                     raise ValueError(tr("{0} / {1} の ACE 入力が4096文字を超えます。prompt や plan を短くしてください", cell['name'], name))
             display = tr("合奏") if name==MIX else tr("ドラム") if i<0 else name
             title = tr("打点用素材") if i < 0 else cell["name"]
+            if title in ("全曲","選択範囲"):
+                title=tr(title)
+            elif title.startswith("区間 ") and title[3:].isdecimal():
+                title=tr("区間 {0}",title[3:])
             query=dict(name=f"{title} / {display} / {role}",input=prompt,
                        seed=seed_for(o["seed"],name+str(i)+role))
             if o.get("isolated"):query["solo"]=label
@@ -325,7 +329,8 @@ def resolve_take(model,take,run):
         last=b
         source=song_form.one_line(row.get("source"),4000,tr("元プロンプト"))
         sec=next((s for s in model["sections"] if s["start"]<=a<s["end"]),{})
-        label=sec.get("name") or tr("選択範囲")
+        # Keep the original fallback in Section: for identical planner input in all locales.
+        label=sec.get("name") or "選択範囲"
         prior=next((p for p in reversed(prompts) if p["start"]<=a<p["end"]),{})
         # Replace the direction being edited. Do not feed the superseded wording back to ACE.
         part=isolated or bool(prior.get("cue")) or (whole and bool(sec.get("parts",{}).get(name,{}).get("cue")))
