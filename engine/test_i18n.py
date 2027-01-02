@@ -164,6 +164,15 @@ class Languages(unittest.TestCase):
         for prompt in ("第8小節の旋律を繰り返す", "第8小節まで静かに", "第30秒までは静かに"):
             self.assertFalse(composition.wants_table(prompt), prompt)
 
+    def test_bar_references_stay_with_the_instruction(self):
+        for direction in ("第1小節を繰り返す", "第1小節と同じ旋律に戻す", "第1小節のリズムを重ねる"):
+            with self.subTest(direction=direction):
+                opts = composition.prepare(dict(prompt="第9小節で"+direction, bpm=120, duration=30))
+                rows = opts["structure"]
+                self.assertEqual([r["start"] for r in rows], [0, 16])
+                self.assertEqual(rows[0]["cue"], "")
+                self.assertEqual(rows[1]["cue"], "で"+direction)
+
     def test_request_ids_do_not_depend_on_translated_defaults(self):
         for mode in ("continuous", "arrangement"):
             opts = dict(composition_mode=mode, prompt="Piano", bpm=120, seed=0,
