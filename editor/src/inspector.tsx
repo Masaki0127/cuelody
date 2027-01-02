@@ -1,5 +1,5 @@
 import {tr} from './i18n.ts'
-import {useMemo} from 'react'
+import {useMemo,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,Copy,FilePlus2,Headphones,History,LockKeyhole,LockKeyholeOpen,MoveHorizontal,Music2,Plus,RotateCcw,Scissors,Shuffle,Sparkles,Trash2} from 'lucide-react'
 import {trackLabel,sectionLabel,active,asset,bar,clamp,compositionPrompt,globalPrompt,kinds,len,localPrompts,net,overlaps,params,sourceAt,time,tokenRatio,shortPrompt,instructions,takeRequests,updatePrompts} from './model.ts'
 import {strategyLabels,usesScore,type Clip,type Hit,type Param,type Strategy} from './model.ts'
@@ -12,7 +12,12 @@ export function SectionPanel({s}:Props){
   const found=useMemo(()=>q?typeof q.detectedAt==='number'?q.detectedAt:typeof q.detected==='number'?q.detected:estimate(p,s.bank,q.start):null,[p,s.bank,q])
   const isEstimate=typeof q?.detectedAt!=='number'&&typeof q?.detected!=='number'
   const interval=q&&found!==null?found-q.start:0
-  function set(k:'name',v:string){s.edit(tr("曲の構成を変更"),m=>{m.sections[i][k]=v},'section'+i+k)}
+  // A partially typed title can temporarily match a built-in label such as 区間 1.
+  const [editing,setEditing]=useState<string>()
+  function rename(id:string,name:string){
+    setEditing(id)
+    s.edit(tr("曲の構成を変更"),m=>{m.sections[i].name=name},'section'+i+'name')
+  }
   return <aside className="panel sectionPanel">
     <div className="panelTitle"><b>{tr("曲の構成")}</b><span className="grow"/>
       <Btn tip={tr("選択範囲を曲の構成に登録")} onClick={()=>{s.dialog='section';s.sectionName='';s.emit()}}><Plus/>{tr("範囲を登録")}</Btn>
@@ -21,7 +26,8 @@ export function SectionPanel({s}:Props){
     <div className="inside">
       {q?<><div className="row">
         <b className="sectionNum" style={{color:sectionColor(i)}}>{String(i+1).padStart(2,'0')}</b>
-        <input className="name" aria-label={tr("曲の構成での名前")} value={sectionLabel(q.name)} onChange={e=>set('name',e.target.value)}/>
+        <input className="name" aria-label={tr("曲の構成での名前")} value={editing===q.id?q.name:sectionLabel(q.name)}
+          onChange={e=>rename(q.id,e.target.value)} onBlur={()=>setEditing(undefined)}/>
         <Num label={tr("この部分の長さ")} min={.01} max={512} value={len(q)/bar(p)} step={1} unit={tr("小節")} onChange={v=>s.arrange('resize',v*bar(p))}/>
       </div>
       <div className="row actions">

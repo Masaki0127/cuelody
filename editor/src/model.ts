@@ -403,13 +403,13 @@ export function songPlan(p:Project){
     const rows=spans.flatMap(span=>{
       const parts=promptRows(p,t.id,span,'ar',true)
       if(len(span)<.08||parts.some(({span:r})=>Math.round((r.end-span.start)*25)<=Math.round((r.start-span.start)*25))){
-        problem||=t.name+tr(" に短すぎる区間があります。25 Hz の境界と演奏範囲を確認してください。")
+        problem||=trackLabel(t)+tr(" に短すぎる区間があります。25 Hz の境界と演奏範囲を確認してください。")
       }
       return parts
     })
     const requests=takeRequests(rows,'both')
-    if(requests.some(r=>!r.source.trim()))problem||=t.name+tr(" の全体または局所プロンプトを入力してください。")
-    if(rows.some(r=>r.lockAr&&!r.ar.trim()||r.lockDit&&!r.dit.trim()))problem||=t.name+tr(" の空の指示の固定を解除してください。")
+    if(requests.some(r=>!r.source.trim()))problem||=trackLabel(t)+tr(" の全体または局所プロンプトを入力してください。")
+    if(rows.some(r=>r.lockAr&&!r.ar.trim()||r.lockDit&&!r.dit.trim()))problem||=trackLabel(t)+tr(" の空の指示の固定を解除してください。")
     tracks.push({track:t,spans,rows,requests})
   }
   if(!tracks.length)problem=tr("再生成できる演奏がありません。固定やミュート、休止を確認してください。")

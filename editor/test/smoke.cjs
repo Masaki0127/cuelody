@@ -186,6 +186,15 @@ async function test(){
       await press(t('アレンジ編集'))
       console.log('LANGUAGE OK',lang)
     }
+    // Switch sections only after verifying that the same draft survived every language.
+    await click('.section:nth-child(1)')
+    const name='.sectionPanel input.name'
+    const originalName=await js("document.querySelector('.sectionPanel input.name').value")
+    await fill(name,'区間 1')
+    assert.equal(await js("document.querySelector('.sectionPanel input.name').value"),'区間 1')
+    await fill(name,'区間 12 · Coda')
+    assert.ok(await js("document.querySelector('.section').textContent.includes('区間 12 · Coda')"))
+    await fill(name,originalName)
     await fill(selector,'zh-CN')
     await until("document.documentElement.lang==='zh-CN'")
     return

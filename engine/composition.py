@@ -22,12 +22,14 @@ ZH_NUMBER = r"(?:\d+(?:\.\d+)?|[零〇一二两兩三四五六七八九十百]{1
 ZH_DIGITS = str.maketrans("零〇一二两兩三四五六七八九", "0012223456789")
 TIME_CUE = re.compile(
     rf"(?:[从從在]\s*)?第\s*(?P<ordinal>{ZH_NUMBER})\s*(?P<ordinal_unit>小[节節]|秒)"
-    r"(?!\s*(?:目|は|まで|の|間|も|が|を|と))"
+    r"(?!\s*(?:目|の(?!(?:頭|最初|はじめ|始め|冒頭|開始))|間(?!奏)))"
     rf"|(?:[从從在]\s*)?(?P<zh>{ZH_NUMBER})\s*(?P<zh_unit>小[节節]|秒)"
     r"(?=起|[开開]始|[后後]加入|[时時]加入|加入|切[换換])"
     r"|(?:第\s*)?(?P<ja>\d+(?:\.\d+)?)\s*(?P<ja_unit>小節目|秒目|小節(?=で|から|に|後|時|付近|[〜~\-:])"
     r"|秒(?=から|に|後|時|付近|[〜~\-:]|で.{0,10}(?:入|抜|止|切|戻|変|再|加|鳴|転)))"
     r"|(?:\bat\s+)?\b(?P<en_unit>bar|measure|second)\s+(?P<en>\d+)\b", re.I)
+RANGE_JOIN = re.compile(r"から|(?:[开開]始|起)?\s*[到至]|[〜~–—-]|to|through|until", re.I)
+UNTIL = re.compile(r"(?:小節|秒)目?\s*まで")
 DELEGATED = re.compile(
     r"(?:安排|[设設][计計]|[规規][划劃]|[变變]化).{0,16}(?:曲式|[结結][构構]|[编編]曲|段落)"
     r"|(?:主歌|副歌|[间間]奏|前奏|尾奏|[桥橋]段)(?:[开開]始|加入|改[为為]|只|[换換]成)"
@@ -56,7 +58,9 @@ def time_cues(prompt):
     """Keep a range end in the preceding instruction, even across whitespace."""
     previous = None
     for match in TIME_CUE.finditer(prompt):
-        if previous and prompt[previous.end():match.start()].strip() in ("から", "到", "至", "〜", "~", "-", "–", "—"):
+        if prompt[match.end():].lstrip().startswith("まで"):
+            continue
+        if previous and RANGE_JOIN.fullmatch(prompt[previous.end():match.start()].strip()):
             continue
         yield match
         previous = match
@@ -90,6 +94,10 @@ def timed_rows(o, prompt, bar):
     """Extract timing and verbatim user cues, without writing performance directions."""
     events={}
     matches=list(time_cues(prompt))
+    if matches:
+        intro=prompt[:matches[0].start()].strip("、 ,，。；")
+        if UNTIL.search(intro):
+            events[0.]=intro
     for i,m in enumerate(matches):
         at=cue_seconds(m, bar)
         if at<0:raise ValueError(tr("小節番号は1からです"))

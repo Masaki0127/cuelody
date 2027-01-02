@@ -1,6 +1,6 @@
 import {locale,tr} from './i18n.ts'
 import {active,applyProposals,arrange,asset,bar,changeClip,choose,clamp,compositionPrompt,curve,draft,instructions,kinds,mark,normalize,overlaps,point,promptRows,round,scoreState,setContrast,setGlobalPrompt,setLock,songPlan,songRuns,sourceDraft,split,takeRequests,transfer,uid,updatePrompts,valueAt,within} from './model.ts'
-import {takeOptions,usesStyle} from './model.ts'
+import {takeOptions,trackLabel,usesStyle} from './model.ts'
 import type {Action,Compose,Job,Library,Method,Param,Project,Request,SectionEdit,Span,Focus,TakeRow,Strategy,StyleSource,StyleRange} from './model.ts'
 import {Player,decode,loadBank} from './audio.ts'
 import type {Bank} from './audio.ts'
@@ -279,7 +279,7 @@ export class Studio {
         const next=structuredClone(song.source)
         for(const [i,{track,requests}] of song.plan.tracks.entries()){
           if(!requests.length)continue
-          this.progress=track.name+tr(" の演奏と音声化の指示を作成中");this.emit()
+          this.progress=trackLabel(track)+tr(" の演奏と音声化の指示を作成中");this.emit()
           const answers=await window.music.proposeTake(song.source,{track:track.id,seed:(song.seed+i)>>>0,rows:requests,wholeSong:true})
           if(this.cancelled||song.source!==this.model)return
           applyProposals(next,track.id,requests,answers)

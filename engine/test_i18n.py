@@ -139,7 +139,14 @@ class Languages(unittest.TestCase):
         for prompt, quiet in (
             ("第1小節から第8小節は静かに、第9小節から力強く", "静かに"),
             ("第1小節から第8小節まで静かに、第9小節目で力強く", "静かに"),
+            ("8小節目まで静かに、9小節目から力強く", "静かに"),
+            ("15秒目まで静かに、16秒目から力強く", "静かに"),
+            ("From bar 1 to bar 8 soft piano, at bar 9 add drums", "soft piano"),
+            ("From bar 1 through bar 8 soft piano, at bar 9 add drums", "soft piano"),
+            ("From second 0 until second 15 soft piano, at second 16 add drums", "soft piano"),
             ("从第1小节到第8小节安静，第9小节加入鼓", "安静"),
+            ("从第1小节开始到第8小节安静，第9小节加入鼓", "安静"),
+            ("從第1小節起至第8小節安靜，第9小節加入鼓", "安靜"),
             ("從第一小節至 第八小節安靜，第九小節加入鼓", "安靜"),
             ("第0秒〜第15秒は静かに、第16秒から力強く", "静かに"),
         ):
@@ -147,6 +154,13 @@ class Languages(unittest.TestCase):
                 opts = composition.prepare(dict(prompt=prompt, bpm=120, duration=30))
                 self.assertEqual([r["start"] for r in opts["structure"]], [0, 16])
                 self.assertIn(quiet, opts["structure"][0]["cue"])
+                self.assertEqual(opts["prompt"], prompt)
+        for prompt in ("輕柔鋼琴，第9小節間奏加入鼓", "轻柔钢琴，第9小节间奏加入鼓",
+                       "静かに始め、第9小節の頭からドラムを入れる", "第9小節の最初からドラム"):
+            with self.subTest(prompt=prompt):
+                opts = composition.prepare(dict(prompt=prompt, bpm=120, duration=30))
+                self.assertEqual([r["start"] for r in opts.get("structure", [])], [0, 16])
+                self.assertTrue(opts["structure"][1]["cue"])
         for prompt in ("第8小節の旋律を繰り返す", "第8小節まで静かに", "第30秒までは静かに"):
             self.assertFalse(composition.wants_table(prompt), prompt)
 

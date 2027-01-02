@@ -369,6 +369,10 @@ test('Editor catalogs, built-in track labels and project data are independent',(
       assert.equal(trackLabel(p.tracks[1]),messages['ドラム'])
       assert.equal(trackLabel({kind:'audio',name:'ドラム'}),'ドラム')
       assert.equal(trackLabel({name:'合奏'}),messages['合奏'])
+      const short=mk()
+      short.tracks[0].name='合奏'
+      short.clips[0].end=.04
+      assert.ok(songPlan(short).problem.startsWith(messages['合奏']))
       assert.equal(sectionLabel('全曲'),messages['全曲'])
       assert.equal(sectionLabel('選択範囲'),messages['選択範囲'])
       assert.equal(sectionLabel('区間 12'),messages['区間 {0}'].replace('{0}','12'))
