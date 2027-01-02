@@ -1,3 +1,5 @@
+[English](GENERATION-DESIGN.en.md) · [日本語](GENERATION-DESIGN.md) · [简体中文](GENERATION-DESIGN.zh-CN.md) · [繁體中文](GENERATION-DESIGN.zh-TW.md)
+
 # 演奏と音声化の設計
 
 ACE Music v1 Flash の重みは変更せず、推論時に渡す入力と履歴を変えます。

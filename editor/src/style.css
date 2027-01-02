@@ -56,6 +56,13 @@ input[type=number]::-webkit-inner-spin-button{appearance:none}
 header{height:44px;flex:none;background:#131820;-webkit-app-region:drag;padding:0 151px 0 15px;gap:2px;border-bottom:1px solid var(--edge)}
 header button{-webkit-app-region:no-drag;font-size:12.5px}
 header .brand{font-weight:650;letter-spacing:-.5px;font-size:16px;gap:9px;margin-right:10px}
+html:lang(zh-CN){font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+html:lang(zh-TW){font-family:"Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif}
+.languagePicker{position:relative;display:flex;align-items:center;gap:5px;flex:none;height:29px;padding:0 7px;color:var(--dim);font-size:12px;border-radius:5px;-webkit-app-region:no-drag}
+.languagePicker svg:last-of-type{width:12px}
+.languagePicker:hover,.languagePicker:focus-within{background:var(--hover);color:var(--light)}
+.languagePicker:focus-within{outline:1px solid var(--sea)}
+.languagePicker select{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 header .chev{padding:0 2px;margin-left:-4px}
 header .chev svg{width:12px}
 header .project{flex:1;margin:0 clamp(5px,2vw,52px);font-size:13px}
@@ -306,6 +313,11 @@ footer .footerHint{flex-shrink:2}
   .sectionPanel .panelTitle{gap:0}
 }
 @media(max-width:1150px){
+  header .project{margin-inline:3px}
+  header button{padding-inline:6px}
+  header .outline{margin-inline:1px}
+  header .sep{margin-inline:2px}
+  header .languagePicker{padding-inline:4px}
   .volume,.limits small,.transport .key,header .brand:not(svg){font-size:0;gap:0}
   .volume,.transport .key{display:none}header .brand{margin-right:3px}
   .params{grid-template-columns:1.4fr 1fr}.inside .actions button,.tabs button{padding-inline:5px}

@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from mcp.client.stdio import stdio_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import api
+import i18n
 import composition_asgi
 import composition_contract as contract
 import install
@@ -43,8 +45,10 @@ class ContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(metadata["version"], contract.VERSION)
 
     def test_schemas_and_examples(self):
-        self.assertEqual(contract.openapi(), contract.read_doc("openapi.json"))
-        self.assertEqual(contract.request_schema(), contract.read_doc("request.schema.json"))
+        for topic, name in (("openapi", "openapi.json"), ("request", "request.schema.json")):
+            actual = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8",
+                str(cuelody.HERE/"cuelody.py"), "--lang", "en", "schema", topic])
+            self.assertEqual(json.loads(actual), contract.read_doc(name))
         for topic in ("design", "preview", "request"):
             Draft202012Validator.check_schema(contract.schema(topic))
         design = contract.schema("design")
@@ -204,7 +208,7 @@ class ContractTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stdio_registration_and_preview(self):
         params = StdioServerParameters(command=sys.executable, cwd=str(self.ws),
-                                       args=["-B", "-I", "-X", "utf8", str(cuelody.HERE/"cuelody.py"), "mcp"])
+                                       args=["-B", "-I", "-X", "utf8", str(cuelody.HERE/"cuelody.py"), "--lang", i18n.language(), "mcp"])
         async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
             await session.initialize()
             tools = {t.name: t.inputSchema for t in (await session.list_tools()).tools}
@@ -213,7 +217,7 @@ class ContractTests(unittest.IsolatedAsyncioTestCase):
                 uri = "cuelody://composition/" + name
                 self.assertIn(uri, resources)
                 body = (await session.read_resource(uri)).contents[0].text
-                self.assertEqual(json.loads(body), contract.read_doc(name))
+                self.assertEqual(json.loads(body), contract.schema(name.split(".")[0]))
             for tool in ("preview_design", "submit_job"):
                 schema = tools[tool]
                 Draft202012Validator.check_schema(schema)

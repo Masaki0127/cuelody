@@ -1,3 +1,5 @@
+[English](SONG-FORM.en.md) · [日本語](SONG-FORM.md) · [简体中文](SONG-FORM.zh-CN.md) · [繁體中文](SONG-FORM.zh-TW.md)
+
 # 曲の構成を指定する
 
 対象は Windows 上の ACE Music v1 Flash v0.4.4。ここでの ABC は作曲用の楽譜です。

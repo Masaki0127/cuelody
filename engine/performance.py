@@ -1,5 +1,6 @@
 """CPU analysis of local ACE takes and construction of editable clips and drum hits."""
 from __future__ import annotations
+from i18n import tr
 import math
 from fractions import Fraction
 from pathlib import Path
@@ -18,7 +19,7 @@ def decode(wav, exe, rate=12000, channels=1):
         "-f", "f32le", "pipe:1"])
     data = np.frombuffer(raw, "<f4")
     if not data.size or not np.isfinite(data).all():
-        raise ValueError("演奏素材が空または非有限値です")
+        raise ValueError(tr("演奏素材が空または非有限値です"))
     return data.reshape(-1, channels) if channels > 1 else data
 
 
@@ -47,7 +48,7 @@ def phrase(x, length, beat, ending=False):
     seconds = len(x)/12000
     times, strength, energy = _features(x,12000)
     if not len(times) or not energy.max():
-        return 0., min(seconds,length), None, None, "演奏素材に明瞭な発音がありません"
+        return 0., min(seconds,length), None, None, tr("演奏素材に明瞭な発音がありません")
     strength = strength / strength.max()
     usable = times[(strength >= .11) & (times < seconds)]
     first = float(usable[0]) if len(usable) else 0.
@@ -73,13 +74,13 @@ def phrase(x, length, beat, ending=False):
     ratio = (stop-head)/length
     issue = None
     if not .84 <= ratio <= 1.16:
-        issue = f"素材長が不足しています。伸縮比 {ratio:.3f}"
+        issue = tr("素材長が不足しています。伸縮比 {0}", f'{ratio:.3f}')
         head, stop = 0., min(length,seconds)
     body = x[round(head*12000):round(stop*12000)]
     rms = float(np.sqrt(np.mean(np.square(body,dtype=np.float64)))) if body.size else 0.
     attacks = usable[(usable >= head) & (usable < stop)]
     if rms < .001:
-        issue = "実際の切り出し範囲がほぼ無音です"
+        issue = tr("実際の切り出し範囲がほぼ無音です")
     attack = round(float(attacks[0]-head),5) if attacks.size else None
     # Scale only the take. The composer's section gains go on a separate automation lane.
     trim = max(-16.,min(12.,20*math.log10(.105/max(.001,rms))))

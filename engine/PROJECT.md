@@ -1,3 +1,5 @@
+[English](PROJECT.en.md) · [日本語](PROJECT.md) · [简体中文](PROJECT.zh-CN.md) · [繁體中文](PROJECT.zh-TW.md)
+
 # Cuelody のプロジェクト（.aim）を扱う
 
 .aim はマスターWAV、元の演奏、区間表、切り出し、打点、オートメーション、プロンプトと生成履歴をまとめたローカルのプロジェクトです。ACE生成分には実際の25 Hzトークン列があります。取り込んだWAVに生成トークンはありません。

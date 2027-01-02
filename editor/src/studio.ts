@@ -1,10 +1,11 @@
+import {tr} from './i18n.ts'
 import {active,applyProposals,arrange,asset,bar,changeClip,choose,clamp,compositionPrompt,curve,draft,instructions,kinds,mark,normalize,overlaps,point,promptRows,round,scoreState,setContrast,setGlobalPrompt,setLock,songPlan,songRuns,sourceDraft,split,takeRequests,transfer,uid,updatePrompts,valueAt,within} from './model.ts'
 import type {Action,Compose,Job,Library,Method,Param,Project,Request,SectionEdit,Span,Focus,TakeRow} from './model.ts'
 import {Player,decode,loadBank} from './audio.ts'
 import type {Bank} from './audio.ts'
 type Snapshot={model:Project;label:string;focus:Focus}
 type Tab='prompt'|'clip'|'drums'|'tokens'|'auto'
-const titles:Record<Action,string>={open:'プロジェクトを開く',import:'WAV を読み込む',pending:'楽曲を開く',recent:'楽曲を開く',recovery:'編集内容を復元',save:'保存中',saveAs:'別名で保存',render:'WAV 書出し',add_track:'追加する楽器を生成中',regenerate:'選択範囲を再生成中',regenerate_song:'全曲を再生成中',new:'新しい曲を作成中',preview:'書出し音を準備中'}
+const titles=():Record<Action,string>=>({open:tr("プロジェクトを開く"),import:tr("WAV を読み込む"),pending:tr("楽曲を開く"),recent:tr("楽曲を開く"),recovery:tr("編集内容を復元"),save:tr("保存中"),saveAs:tr("別名で保存"),render:tr("WAV 書出し"),add_track:tr("追加する楽器を生成中"),regenerate:tr("選択範囲を再生成中"),regenerate_song:tr("全曲を再生成中"),new:tr("新しい曲を作成中"),preview:tr("書出し音を準備中")})
 export function seed(){return crypto.getRandomValues(new Uint32Array(1))[0]%2147483647}
 export function errorText(e:unknown){
   return String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/,'').replace(/^Error: /,'')
@@ -31,7 +32,8 @@ export class Studio {
   private pending=false
   private ready=false
   private asking=false
-  backup=''
+  private backupState:''|'自動保存待ち'|'復元用に自動保存済み'=''
+  get backup(){return this.backupState?tr(this.backupState):''}
   toast=''
   error=''
   busy?:Action
@@ -81,7 +83,7 @@ export class Studio {
   get left(){return this.offset}
   get width(){return this.model.duration/this.zoom}
   get snap(){return this.grid?bar(this.model)/this.grid:0}
-  get info(){return this.planning?'ACE が指示を作成中':this.busy?titles[this.busy]:''}
+  get info(){return this.planning?tr("ACE が指示を作成中"):this.busy?titles()[this.busy]:''}
   get audible(){return this.temp||this.model}
   get canCancel(){return this.busy==='new'||this.busy==='regenerate_song'||this.busy==='regenerate'||this.busy==='add_track'}
   get reference(){return Math.max(0,this.range.start-this.detail.history*bar(this.model))}
@@ -95,13 +97,13 @@ export class Studio {
   }
   get locked(){return this.model.clips.some(c=>active(c)&&c.track===this.trackId&&overlaps(c,this.range)&&c.locked)}
   get disabledReason(){
-    if(this.track?.kind==='drums')return '演奏トラックを選択してください'
-    if(this.locked)return '選択に固定クリップが含まれます'
-    if(this.method==='dit'&&!this.usingTokens)return '音声化には元のトークンが必要です'
+    if(this.track?.kind==='drums')return tr("演奏トラックを選択してください")
+    if(this.locked)return tr("選択に固定クリップが含まれます")
+    if(this.method==='dit'&&!this.usingTokens)return tr("音声化には元のトークンが必要です")
     for(const row of this.promptRows){
-      if((row.needAr||row.needDit)&&!row.source.trim())return '元プロンプトを入力してください'
+      if((row.needAr||row.needDit)&&!row.source.trim())return tr("元プロンプトを入力してください")
       if((row.lockDit&&!row.dit.trim())||(this.method==='ar'&&row.lockAr&&!row.ar.trim()))
-        return '空の指示を入力するか、固定を解除してください'
+        return tr("空の指示を入力するか、固定を解除してください")
     }
     return ''
   }
@@ -147,7 +149,7 @@ export class Studio {
     }finally{this.asking=false}
   }
   async close(){
-    if(this.busy){this.notify('処理が終わってから閉じてください。');return}
+    if(this.busy){this.notify(tr("処理が終わってから閉じてください。"));return}
     if(await this.allowClose()){clearTimeout(this.autosaveTimer);this.player.stop();await window.music.close()}
   }
   async cancel(){if(this.canCancel){this.cancelled=true;this.emit();await window.music.cancel()}}
@@ -163,12 +165,12 @@ export class Studio {
   }
   private remember(){
     clearTimeout(this.autosaveTimer)
-    this.backup=this.dirty?'自動保存待ち':''
+    this.backupState=this.dirty?"自動保存待ち":''
     this.autosaveTimer=window.setTimeout(async()=>{
       const m=this.model
       try{await window.music.autosave(this.dirty?m:null,this.selection())
-        if(m===this.model){this.backup=this.dirty?'復元用に自動保存済み':'';this.emit()}
-      }catch(e){this.fail('自動保存に失敗しました。'+errorText(e))}
+        if(m===this.model){this.backupState=this.dirty?"復元用に自動保存済み":'';this.emit()}
+      }catch(e){this.fail(tr("自動保存に失敗しました。")+errorText(e))}
     },380)
   }
   async run(op:Action,detail:Partial<Request>={}):Promise<boolean>{
@@ -185,26 +187,26 @@ export class Studio {
       }
       const res=await window.music.run({op,...detail,model:switching?undefined:this.model})
       if(!res)return false
-      if(op==='render'){this.notify(res.filename+' を書き出しました');return true}
+      if(op==='render'){this.notify(res.filename+tr(" を書き出しました"));return true}
       if(op==='add_track'){
         const p=normalize(res.model),track=p.tracks.at(-1)!
         const first=p.clips.find(c=>c.track===track.id&&active(c))
-        if(!first||this.model.tracks.some(t=>t.id===track.id))throw Error('追加した演奏を読み込めませんでした。')
+        if(!first||this.model.tracks.some(t=>t.id===track.id))throw Error(tr("追加した演奏を読み込めませんでした。"))
         const bank=await loadBank(p,this.bank,msg=>{this.progress=msg;this.emit()})
         this.dialog='';this.bank=bank
-        this.commit(p,track.name+' を追加')
+        this.commit(p,track.name+tr(" を追加"))
         this.mode('edit');this.tab='prompt';this.promptTab='source';this.takeTab='takes';this.parameter='gain'
         this.select({start:first.start,end:p.prompts.find(q=>q.track===track.id)?.end??first.end},track.id,true,first.id)
-        const note=p.tracks.some(t=>t.solo)?'　聴くにはソロを解除してください。':
-          (p.peak??0)>1?'　音量が上限を超えています。フェーダーで調整してください。':''
-        this.notify(track.name+' を追加しました。'+note)
+        const note=p.tracks.some(t=>t.solo)?tr("　聴くにはソロを解除してください。"):
+          (p.peak??0)>1?tr("　音量が上限を超えています。フェーダーで調整してください。"):''
+        this.notify(track.name+tr(" を追加しました。")+note)
         return true
       }
       this.dialog=''
       if(!switching&&op!=='regenerate'){
         this.model=normalize(res.model);this.filename=res.filename||this.filename;this.saved=this.model
-        clearTimeout(this.autosaveTimer);this.backup=''
-        this.notify(this.filename+' を保存しました')
+        clearTimeout(this.autosaveTimer);this.backupState=''
+        this.notify(this.filename+tr(" を保存しました"))
         return true
       }
       const p=normalize(res.model)
@@ -222,12 +224,12 @@ export class Studio {
         if(res.focus)this.restore(res.focus)
         this.remember()
       }else{
-        this.commit(p,'選択範囲を再生成');this.seed=seed();this.takeTab='takes'
+        this.commit(p,tr("選択範囲を再生成"));this.seed=seed();this.takeTab='takes'
         this.select(this.range)
       }
       document.title=p.title+'  —  Cuelody'
       this.bank=await loadBank(p,this.bank,s=>{this.progress=s;this.emit()})
-      if(op==='regenerate')this.notify('新しいテイクを採用しました。テイク比較から切り替えられます。')
+      if(op==='regenerate')this.notify(tr("新しいテイクを採用しました。テイク比較から切り替えられます。"))
       return true
     }catch(e){this.fail(e);return false}
     finally{
@@ -252,7 +254,7 @@ export class Studio {
         const next=structuredClone(song.source)
         for(const [i,{track,requests}] of song.plan.tracks.entries()){
           if(!requests.length)continue
-          this.progress=track.name+' の演奏と音声化の指示を作成中';this.emit()
+          this.progress=track.name+tr(" の演奏と音声化の指示を作成中");this.emit()
           const answers=await window.music.proposeTake(song.source,{track:track.id,seed:(song.seed+i)>>>0,rows:requests,wholeSong:true})
           if(this.cancelled||song.source!==this.model)return
           applyProposals(next,track.id,requests,answers)
@@ -260,7 +262,7 @@ export class Studio {
         song.preview=next
       }
       if(reviewOnly)return
-      this.planning=false;this.progress='全トラックの演奏を準備中';this.emit()
+      this.planning=false;this.progress=tr("全トラックの演奏を準備中");this.emit()
       const runs=songRuns(song.preview,song.plan,song.seed,this.fade/1000)
       const result=await window.music.run({op:'regenerate_song',model:song.preview,runs})
       if(!result||this.cancelled||song.source!==this.model)return
@@ -268,9 +270,9 @@ export class Studio {
       const bank=await loadBank(p,this.bank,msg=>{this.progress=msg;this.emit()})
       if(this.cancelled)return
       this.bank=bank;this.dialog='';this.song=undefined
-      this.commit(p,'全曲を再生成');this.seed=seed();this.takeTab='takes';this.method='edit'
+      this.commit(p,tr("全曲を再生成"));this.seed=seed();this.takeTab='takes';this.method='edit'
       this.select(this.range,this.trackId,false)
-      this.notify('全曲を再生成しました。テイク比較で元の演奏を確認できます。')
+      this.notify(tr("全曲を再生成しました。テイク比較で元の演奏を確認できます。"))
     }catch(e){this.fail(e)}
     finally{
       this.busy=undefined;this.planning=false;this.emit()
@@ -313,7 +315,7 @@ export class Studio {
     if(this.busy)return
     try{
       const p=structuredClone(this.model);fn(p)
-      if(p.duration>3600||p.duration<=0)throw Error('楽曲の長さを確認してください。')
+      if(p.duration>3600||p.duration<=0)throw Error(tr("楽曲の長さを確認してください。"))
       this.commit(p,label,key)
     }catch(e){this.fail(e)}
   }
@@ -323,7 +325,7 @@ export class Studio {
     if(!e)return
     const stash=redo?this.past:this.future
     stash.push({model:this.model,label:e.label,focus:this.selection()});this.lastChange='';this.apply(e.model,e.focus)
-    this.notify(e.label+(redo?' をやり直しました':' を取り消しました'))
+    this.notify(e.label+(redo?tr(" をやり直しました"):tr(" を取り消しました")))
   }
   select(r:Span,track=this.trackId,seek=true,clip=''){
     if(!this.model)return
@@ -368,7 +370,7 @@ export class Studio {
   clearAudition(){this.temp=undefined;this.audition=undefined}
   compare(group:string,take:string,apply=false){
     try{
-      if(apply){this.edit('テイクを採用',p=>choose(p,group,take));return}
+      if(apply){this.edit(tr("テイクを採用"),p=>choose(p,group,take));return}
       const p=structuredClone(this.model);choose(p,group,take)
       this.preview=undefined;this.audition={group,take};this.temp=p
       if(!this.playing||!within(this.range,this.position))this.position=this.range.start
@@ -379,50 +381,50 @@ export class Studio {
   async proposeTake(rows:TakeRow[],review=true){
     if(this.busy||!rows.length)return false
     const model=this.model,track=this.trackId
-    this.pause();this.planning=true;this.busy='regenerate';this.progress='元プロンプトを準備中';this.cancelled=false;this.emit()
+    this.pause();this.planning=true;this.busy='regenerate';this.progress=tr("元プロンプトを準備中");this.cancelled=false;this.emit()
     try{
       const answers=await window.music.proposeTake(model,{track,seed:review?seed():Math.trunc(this.seed),rows})
       if(this.cancelled||this.model!==model)return false
       const next=structuredClone(model)
       applyProposals(next,track,rows,answers)
       if(review)this.promptTab=rows.some(r=>r.ar===null)?'ar':'dit'
-      this.commit(next,'ACE の指示を作成')
+      this.commit(next,tr("ACE の指示を作成"))
       return true
     }catch(e){this.fail(e);return false}finally{this.planning=false;this.busy=undefined;this.emit()}
   }
   setSong(text?:string){
-    this.edit(text==null?'全体プロンプトを原文に戻す':'全体プロンプトを編集',
+    this.edit(text==null?tr("全体プロンプトを原文に戻す"):tr("全体プロンプトを編集"),
       p=>setGlobalPrompt(p,text??compositionPrompt(p)),text==null?'':'songPrompt')
   }
   setSource(text?:string){
-    this.edit('元プロンプトを編集',p=>sourceDraft(p,this.trackId,this.range,text),'source'+this.trackId+this.range.start)
+    this.edit(tr("元プロンプトを編集"),p=>sourceDraft(p,this.trackId,this.range,text),'source'+this.trackId+this.range.start)
   }
   setDraft(text?:string,span=this.range){
     const key=this.promptTab==='ar'?'draftAr':'draftDit'
-    this.edit('プロンプト編集',p=>draft(p,this.trackId,span,key,text),key+this.trackId+span.start)
+    this.edit(tr("プロンプト編集"),p=>draft(p,this.trackId,span,key,text),key+this.trackId+span.start)
   }
   split(){
-    this.edit('波形分割',p=>{const right=split(p,this.clipId,round(this.position));this.clipId=right.id})
+    this.edit(tr("波形分割"),p=>{const right=split(p,this.clipId,round(this.position));this.clipId=right.id})
     this.focus('clip')
   }
   change(start:number,end:number,id=this.clipId){
-    this.edit('クリップ移動・伸縮',p=>{changeClip(p,id,start,end);this.clipId=id})
+    this.edit(tr("クリップ移動・伸縮"),p=>{changeClip(p,id,start,end);this.clipId=id})
     if(this.clip)this.select(this.clip,this.trackId,false,id)
   }
-  lock(){this.edit('範囲の固定を変更',p=>setLock(p,this.trackId,this.range,!this.locked))}
+  lock(){this.edit(tr("範囲の固定を変更"),p=>setLock(p,this.trackId,this.range,!this.locked))}
   transfer(){
     let r:Span|undefined
-    this.edit(this.shift?'範囲を移動':'範囲を複製',p=>{r=transfer(p,this.trackId,this.range,this.target,this.shift)})
+    this.edit(this.shift?tr("範囲を移動"):tr("範囲を複製"),p=>{r=transfer(p,this.trackId,this.range,this.target,this.shift)})
     if(r){this.dialog='';this.select(r)}
   }
   mark(){
     let r:Span|undefined
-    this.edit('構成を追加',p=>{r=mark(p,this.range,this.sectionName.trim()||'新しい展開')})
+    this.edit(tr("構成を追加"),p=>{r=mark(p,this.range,this.sectionName.trim()||tr("新しい展開"))})
     if(r){this.dialog='';this.select(r)}
   }
   arrange(op:SectionEdit,width?:number){
     let r:Span|undefined
-    this.edit('構成を編集',p=>{r=arrange(p,this.sectionId,op,width)})
+    this.edit(tr("構成を編集"),p=>{r=arrange(p,this.sectionId,op,width)})
     if(r)this.select(r)
     else if(!this.section)this.select({start:0,end:this.model.duration})
   }
@@ -431,25 +433,25 @@ export class Studio {
     const track=this.drums.id
     const id=this.sample||this.model.drums.find(h=>h.kind===kind&&!h.guide)?.asset||
       this.model.assets.find(a=>a.id.toLowerCase().includes(kind))?.id
-    if(!id){this.focus('drums');this.notify('打点に使うサンプルを選んでください。');return}
+    if(!id){this.focus('drums');this.notify(tr("打点に使うサンプルを選んでください。"));return}
     this.trackId=track;this.kind=kind
     const hitId=uid();this.hitId=hitId
-    this.edit('打点追加',p=>{p.drums.push({id:hitId,time:round(clamp(t,0,p.duration-.0001)),kind,track,asset:id,velocity:this.velocity})})
+    this.edit(tr("打点追加"),p=>{p.drums.push({id:hitId,time:round(clamp(t,0,p.duration-.0001)),kind,track,asset:id,velocity:this.velocity})})
     this.focus('drums')
   }
-  removeHit(){this.edit('打点削除',p=>{p.drums=p.drums.filter(h=>h.id!==this.hitId)});this.hitId=''}
+  removeHit(){this.edit(tr("打点削除"),p=>{p.drums=p.drums.filter(h=>h.id!==this.hitId)});this.hitId=''}
   setPoint(t:number,v:number|null,old=t){
-    this.edit('オートメーション編集',p=>point(p,this.trackId,this.parameter,t,v,old))
+    this.edit(tr("オートメーション編集"),p=>point(p,this.trackId,this.parameter,t,v,old))
     this.selectedPoint=v===null?undefined:round(t);this.focus('auto')
   }
   setting(k:'alpha'|'history',v:number){
     if(k==='alpha'&&this.model.automation.some(a=>a.track===this.trackId&&a.param==='alpha')){
-      this.edit('転換時の確率補正を変更',p=>setContrast(p,this.trackId,this.range,v));return
+      this.edit(tr("転換時の確率補正を変更"),p=>setContrast(p,this.trackId,this.range,v));return
     }
     if(this.model.automation.some(a=>a.track===this.trackId&&a.param===k&&a.points.length)){
-      this.edit('生成条件を変更',p=>point(p,this.trackId,k,this.range.start,v));return
+      this.edit(tr("生成条件を変更"),p=>point(p,this.trackId,k,this.range.start,v));return
     }
-    this.edit('生成条件を変更',p=>updatePrompts(p,this.trackId,this.range,{[k]:v}))
+    this.edit(tr("生成条件を変更"),p=>updatePrompts(p,this.trackId,this.range,{[k]:v}))
   }
   pointValue(t:number,base:number){return valueAt(this.points,t,base)}
 }

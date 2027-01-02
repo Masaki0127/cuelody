@@ -1,4 +1,5 @@
 """Optional in-process ASGI adapter for trusted local callers. No listener or autostart."""
+from i18n import tr
 import json
 import re
 
@@ -19,11 +20,11 @@ async def document(request):
 async def handle_design(request, *, preview):
     try:
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
-            raise ValueError("Content-Type は application/json を指定してください")
+            raise ValueError(tr("Content-Type は application/json を指定してください"))
         data = bytearray()
         async for block in request.stream():
             if len(data) + len(block) > 524288:
-                raise ValueError("作曲リクエストは512 KiB以下にしてください")
+                raise ValueError(tr("作曲リクエストは512 KiB以下にしてください"))
             data.extend(block)
         payload = json.loads(data.decode("utf-8-sig"))
         contract.validate(payload, preview=preview)
@@ -49,7 +50,7 @@ async def job_status(request):
             return JSONResponse(await run_in_threadpool(status, job_id))
         except ValueError:
             pass
-    return JSONResponse({"error": "実行IDが見つかりません"}, status_code=404)
+    return JSONResponse({"error": tr("実行IDが見つかりません")}, status_code=404)
 
 
 app = Starlette(routes=[

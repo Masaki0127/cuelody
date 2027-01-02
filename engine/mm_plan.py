@@ -1,5 +1,6 @@
 """Shared score clock and the human / proposed / confirmed inputs to ACE."""
 from __future__ import annotations
+from i18n import tr
 from copy import deepcopy
 import hashlib
 import math
@@ -17,6 +18,13 @@ INSTRUMENT_LABELS={"ピアノ":"piano","弦":"strings","バイオリン":"violin
                    "フルート":"flute","トランペット":"trumpet","サックス":"saxophone","チェロ":"cello",
                    "クラリネット":"clarinet","ハープ":"harp","オルガン":"organ","ホルン":"French horn",
                    "エレキギター":"electric guitar","エレキベース":"bass guitar","アコギ":"acoustic guitar"}
+INSTRUMENT_LABELS.update({
+    "钢琴":"piano", "鋼琴":"piano", "弦乐":"strings", "弦樂":"strings", "小提琴":"violin",
+    "吉他":"guitar", "吉它":"guitar", "贝斯":"bass", "貝斯":"bass", "长笛":"flute", "長笛":"flute",
+    "小号":"trumpet", "小號":"trumpet", "大提琴":"cello", "竖琴":"harp", "豎琴":"harp",
+    "电吉他":"electric guitar", "電吉他":"electric guitar", "萨克斯":"saxophone", "薩克斯風":"saxophone",
+    "架子鼓":"drums", "爵士鼓":"drums", "鼓组":"drums", "鼓組":"drums", "鼓":"drums",
+})
 FIELDS={"ar","dit","lockAr","lockDit","aiAr","aiDit"}
 PARTS=FIELDS|{"cue","rest","alpha","lead_bars"}
 
@@ -31,35 +39,35 @@ def text(x,field,limit=2048):
 
 def validate_cell(values):
     for key in ("lockAr","lockDit","rest"):
-        if type(values.get(key,False))!=bool:raise ValueError(key+" は真偽値です")
+        if type(values.get(key,False))!=bool:raise ValueError(key+tr(" は真偽値です"))
     for key in ("ar","dit","aiAr","aiDit","cue"):
         if key in values:values[key]=text(values[key],key,4000 if key=="ar" else 2048)
     for key in ("ar","dit"):
         if values.get("lock"+key.title()) and not values.get(key):
-            raise ValueError("固定する文を入力してください")
+            raise ValueError(tr("固定する文を入力してください"))
 
 
 def prepare(o,plan,rows,core,bar,fallback_duration):
     from composition import _number,_checks,DRUMS
     split=o["composition_mode"]=="arrangement"
-    if o.get("score_only"):raise ValueError("楽譜だけを作る場合は「曲全体に指示を出す」を選択してください")
+    if o.get("score_only"):raise ValueError(tr("楽譜だけを作る場合は「曲全体に指示を出す」を選択してください"))
     if not split and (o.get("instruments") or o.get("drum_mode") or {"drum_ar","drum_dit"}&plan.keys()):
-        raise ValueError("楽器の指定と打点配置には「楽器ごとに曲の途中で指示を切り替える」を選択してください")
+        raise ValueError(tr("楽器の指定と打点配置には「楽器ごとに曲の途中で指示を切り替える」を選択してください"))
     hits=o.get("drum_mode")=="hits"
-    if o.get("drum_mode","ace") not in ("ace","hits"):raise ValueError("drum_mode は ace / hits")
+    if o.get("drum_mode","ace") not in ("ace","hits"):raise ValueError(tr("drum_mode は ace / hits"))
     instruments=o.get("instruments",["主旋律",KIT] if split else [MIX])
     if not isinstance(instruments,list) or not 1<=len(instruments)<=32:
-        raise ValueError("楽器を1〜32本指定してください")
+        raise ValueError(tr("楽器を1〜32本指定してください"))
     tracks=[]
     for item in instruments:
         inst={"name":item} if isinstance(item,str) else item
-        if not isinstance(inst,dict) or set(inst)-{"name","cue","score"}:raise ValueError("楽器の指定を確認してください")
-        name=song_form.one_line(inst.get("name"),64,"楽器名")
-        if any(t["name"].casefold()==name.casefold() for t in tracks):raise ValueError("同じ楽器名が重複しています")
-        drum=name.lower() in (KIT,"ドラムス","drums","drum","drum kit")
+        if not isinstance(inst,dict) or set(inst)-{"name","cue","score"}:raise ValueError(tr("楽器の指定を確認してください"))
+        name=song_form.one_line(inst.get("name"),64,tr("楽器名"))
+        if any(t["name"].casefold()==name.casefold() for t in tracks):raise ValueError(tr("同じ楽器名が重複しています"))
+        drum=name.lower() in (KIT,"ドラムス","drums","drum","drum kit","鼓","架子鼓","爵士鼓","鼓组","鼓組")
         if hits and drum:continue
-        tracks.append(dict(name=name,cue=text(inst.get("cue",""),"楽器の指示"),score=inst.get("score",""),drum=drum))
-    if not tracks and not hits:raise ValueError("楽器を指定してください")
+        tracks.append(dict(name=name,cue=text(inst.get("cue",""),tr("楽器の指示")),score=inst.get("score",""),drum=drum))
+    if not tracks and not hits:raise ValueError(tr("楽器を指定してください"))
     if "score" in o:
         tracks[0]["score"]=o["score"]
     for inst in tracks:
@@ -67,48 +75,48 @@ def prepare(o,plan,rows,core,bar,fallback_duration):
         parsed=song_form.read_score(inst["score"],strict=True)
         if (song_form.section_mismatch(core,parsed["sections"]) or
                 any(o.get(k)!=parsed[k] for k in ("bpm","meter","keyscale"))):
-            raise ValueError(inst["name"]+" の楽譜と小節表、拍子、調、テンポを揃えてください")
+            raise ValueError(inst["name"]+tr(" の楽譜と小節表、拍子、調、テンポを揃えてください"))
     events=0.
     sections=[]
     for i,(raw,base) in enumerate(zip(rows,core)):
         row=raw|base
         start=_number(row.get("start_seconds",events),0,600,"start_seconds")
         if (not i and start!=0) or abs((_number(row.get("start_bar",round(start/bar)+1),1,120000,"start_bar",True)-1)*bar-start)>1e-6 and "start_bar" in row:
-            raise ValueError("小節表に重複または空白があります")
+            raise ValueError(tr("小節表に重複または空白があります"))
         end=start+row["bars"]*bar
         if i+1<len(rows):end=_number(rows[i+1].get("start_seconds",end),0,600,"start_seconds")
         elif fallback_duration is not None:end=fallback_duration
         a,b=slot(start),slot(end)
-        if b<=a or math.ceil((end-start)/bar-1e-8)!=row["bars"]:raise ValueError("小節と実時間が一致しません")
+        if b<=a or math.ceil((end-start)/bar-1e-8)!=row["bars"]:raise ValueError(tr("小節と実時間が一致しません"))
         if set(raw)&{"quote_bars","effects","gain","end_gain","history"}:
-            raise ValueError("素材配置用の項目は指定できません。音量・効果は編集時に指定してください")
+            raise ValueError(tr("素材配置用の項目は指定できません。音量・効果は編集時に指定してください"))
         if not hits and set(raw)&{"drums","fill_beats","velocity"}:
-            raise ValueError("打点を指定する場合は drum_mode=hits を指定してください")
+            raise ValueError(tr("打点を指定する場合は drum_mode=hits を指定してください"))
         if hits:
-            if row.setdefault("drums","four") not in DRUMS:raise ValueError("ドラムのパターンが不正です")
+            if row.setdefault("drums","four") not in DRUMS:raise ValueError(tr("ドラムのパターンが不正です"))
             _number(row.setdefault("fill_beats",0),0,min(8,(end-start)*o["bpm"]/60),"fill_beats")
             _number(row.setdefault("velocity",.9),.05,1,"velocity")
         parts=row.get("parts",{})
         if not isinstance(parts,dict) or set(parts)-{t["name"] for t in tracks}:
-            raise ValueError("区間で指定した楽器が見つかりません")
+            raise ValueError(tr("区間で指定した楽器が見つかりません"))
         for cell in [row,*parts.values()]:
-            if cell is not row and (not isinstance(cell,dict) or set(cell)-PARTS):raise ValueError("楽器別の指示を確認してください")
+            if cell is not row and (not isinstance(cell,dict) or set(cell)-PARTS):raise ValueError(tr("楽器別の指示を確認してください"))
             validate_cell(cell)
             lead=_number(cell.get("lead_bars",0),0,1,"lead_bars",True)
             alpha=_number(cell.get("alpha",0),0,1,"alpha")
-            if not i and (lead or alpha):raise ValueError("曲頭で先行・補正は使えません")
-            if lead and slot(start-bar)<=sections[-1]["targetToken"]:raise ValueError("先行分の演奏が短すぎます")
+            if not i and (lead or alpha):raise ValueError(tr("曲頭で先行・補正は使えません"))
+            if lead and slot(start-bar)<=sections[-1]["targetToken"]:raise ValueError(tr("先行分の演奏が短すぎます"))
             if cell.get("rest") and any(cell.get(k) for k in ("ar","dit","cue")):
-                raise ValueError("休止と演奏の指示を同時に指定できません")
+                raise ValueError(tr("休止と演奏の指示を同時に指定できません"))
         if any(t["score"] and parts.get(t["name"],{}).get("rest") for t in tracks):
-            raise ValueError("楽譜付きの休止はABCの休符で指定してください")
+            raise ValueError(tr("楽譜付きの休止はABCの休符で指定してください"))
         row.update(id=f"s{i+1}",start=a/RATE,end=b/RATE,targetToken=a,targetSeconds=start,
                    start_bar=1+round(start/bar,7),alpha=row.get("alpha",0 if not i else 1),
                    lead_bars=row.get("lead_bars",0),checks=_checks(row.get("checks",plan["checks"])))
         sections.append(row)
         events=end
     if not 1-1e-7<=events<=600 or abs(events-o.get("duration",events))>.51:
-        raise ValueError(f"小節表は {events:.3f} 秒です。指定尺を確認してください")
+        raise ValueError(tr("小節表は {0} 秒です。指定尺を確認してください", f'{events:.3f}'))
     plan.update(tracks=tracks,drumMode="hits" if hits else "ace",requestedDuration=events,tokenRate=RATE,bar=bar)
     o.update(structure=sections,plan=plan,duration=sections[-1]["end"])
     initial=cells(o)
@@ -119,7 +127,7 @@ def prepare(o,plan,rows,core,bar,fallback_duration):
 def _rows(o):
     # Native ACE uses one pair even when a supplied ABC score contains markers.
     if o.get("composition_mode","standard")=="standard":
-        return [dict(name="全曲",cue="")]
+        return [dict(name=tr("全曲"),cue="")]
     return o["structure"]
 
 
@@ -144,13 +152,13 @@ def cells(o):
             result.append(dict(instrument=KIT,section=-1,name="打点用素材",
                                ar=plan.get("drum_ar",""),dit=plan.get("drum_dit","")))
     known={(c["instrument"],c["section"]):c for c in result}
-    if not result:raise ValueError("すべての楽器が休止しています")
+    if not result:raise ValueError(tr("すべての楽器が休止しています"))
     overrides=o.get("instructions",[])
-    if not isinstance(overrides,list):raise ValueError("instructions は配列です")
+    if not isinstance(overrides,list):raise ValueError(tr("instructions は配列です"))
     for src in overrides:
-        if not isinstance(src,dict) or set(src)-FIELDS-{"instrument","section","name"}:raise ValueError("確定文の項目を確認してください")
+        if not isinstance(src,dict) or set(src)-FIELDS-{"instrument","section","name"}:raise ValueError(tr("確定文の項目を確認してください"))
         key=src.get("instrument"),src.get("section")
-        if key not in known:raise ValueError("指示と楽器・区間が一致しません。再提案してください")
+        if key not in known:raise ValueError(tr("指示と楽器・区間が一致しません。再提案してください"))
         known.pop(key).update({k:v for k,v in src.items() if k in FIELDS})
     for cell in result:
         validate_cell(cell)
@@ -180,8 +188,7 @@ def _with_form(prompt, rows, index, instrument,limit=4096):
         notes.append(note if not part.get("rest") else "")
     available = limit - len(prompt) - len(intro) - sum(len(s) + 1 for s in headings)
     if available < 0:
-        raise ValueError(f"区間 {current['name']} / {instrument} の ACE 入力が {-available} 文字超過します。"
-                         "prompt、plan、区間名または cue を短くしてください")
+        raise ValueError(tr("区間 {0} / {1} の ACE 入力が {2} 文字超過します。prompt、plan、区間名または cue を短くしてください", current['name'], instrument, -available))
     # Share spare space across the outline, favoring the nearest changes on a tie.
     order = sorted((j for j, note in enumerate(notes) if note), key=lambda j: (len(notes[j]), abs(j-index)))
     for n, j in enumerate(order):
@@ -244,13 +251,15 @@ def queries(o,items,rethink=False):
             if o.get("songForm") and r.get("formIndex") is not None:
                 # Leave space in a paired DiT request for the new AR result.
                 prompt=_with_form(prompt,o["songForm"],r["formIndex"],name,3700 if role=="Dit" and not cell["lockAr"] else 4050)
-            if o.get("take") and len(prompt)>4050:raise ValueError("ACE に渡す文が長すぎます。元プロンプトを短くしてください")
+            if o.get("take") and len(prompt)>4050:raise ValueError(tr("ACE に渡す文が長すぎます。元プロンプトを短くしてください"))
             if not (o.get("take") or o.get("isolated") or plan.get("quotation")):
                 if i >= 0 and len(rows) > 1:
                     prompt = _with_form(prompt, rows, i, name)
                 if len(prompt) > 4096:
-                    raise ValueError(f"{cell['name']} / {name} の ACE 入力が4096文字を超えます。prompt や plan を短くしてください")
-            query=dict(name=f"{cell['name']} / {name} / {role}",input=prompt,
+                    raise ValueError(tr("{0} / {1} の ACE 入力が4096文字を超えます。prompt や plan を短くしてください", cell['name'], name))
+            display = tr("合奏") if name==MIX else tr("ドラム") if i<0 else name
+            title = tr("打点用素材") if i < 0 else cell["name"]
+            query=dict(name=f"{title} / {display} / {role}",input=prompt,
                        seed=seed_for(o["seed"],name+str(i)+role))
             if o.get("isolated"):query["solo"]=label
             yield cell,role,query
@@ -275,7 +284,7 @@ def _resolve_items(o,items,run,rethink=False):
             mmake.write_json(folder/"request.json",request)
             run(folder)
             answers=mmake.read_json(folder/"answers.json")
-            if len(answers)!=len(todo):raise ValueError("ACEの提案が不足しています")
+            if len(answers)!=len(todo):raise ValueError(tr("ACEの提案が不足しています"))
             for (cell,role,_),answer in zip(todo,answers):
                 cell[role.lower()]=cell["ai"+role]=song_form.one_line(answer,2048,role)
     return items
@@ -286,10 +295,10 @@ def resolve_take(model,take,run):
     import mmake
     mmake.check_model(model)
     track=next((t for t in model["tracks"] if t["id"]==take.get("track")),None)
-    if not track or track.get("kind")=="drums":raise ValueError("演奏トラックを選んでください")
+    if not track or track.get("kind")=="drums":raise ValueError(tr("演奏トラックを選んでください"))
     rows,seed=take.get("rows"),take.get("seed")
     if not isinstance(rows,list) or not rows or type(seed)!=int or not 0<=seed<=4294967295:
-        raise ValueError("指示の範囲とシードを確認してください")
+        raise ValueError(tr("指示の範囲とシードを確認してください"))
     plan=model.get("plan",{})
     prompts=[p for p in model["prompts"] if p["track"]==track["id"] and p.get("active",True)]
     instrument=next((t for t in plan.get("tracks",[]) if t.get("id")==track["id"]),{})
@@ -297,7 +306,7 @@ def resolve_take(model,take,run):
     isolated=bool(track.get("overdub"))
     edited=plan.get("editedPrompt")
     if edited is not None:
-        edited=text(edited.strip(),"全体プロンプト",4000)
+        edited=text(edited.strip(),tr("全体プロンプト"),4000)
     bar=bar_seconds(model["meter"],model["bpm"])
     whole=take.get("wholeSong") and not isolated
     form=[]
@@ -312,11 +321,11 @@ def resolve_take(model,take,run):
     for i,row in enumerate(rows):
         a,b=row.get("start"),row.get("end")
         if not (mmake.number(a) and mmake.number(b) and last<=a<b<=model["duration"]+1e-6):
-            raise ValueError("元プロンプトの対象範囲が不正です")
+            raise ValueError(tr("元プロンプトの対象範囲が不正です"))
         last=b
-        source=song_form.one_line(row.get("source"),4000,"元プロンプト")
+        source=song_form.one_line(row.get("source"),4000,tr("元プロンプト"))
         sec=next((s for s in model["sections"] if s["start"]<=a<s["end"]),{})
-        label=sec.get("name") or "選択範囲"
+        label=sec.get("name") or tr("選択範囲")
         prior=next((p for p in reversed(prompts) if p["start"]<=a<p["end"]),{})
         # Replace the direction being edited. Do not feed the superseded wording back to ACE.
         part=isolated or bool(prior.get("cue")) or (whole and bool(sec.get("parts",{}).get(name,{}).get("cue")))
@@ -338,7 +347,7 @@ def resolve_take(model,take,run):
         for role in ("Ar","Dit"):
             field=role.lower()
             if field not in row or not (row[field] is None or isinstance(row[field],str)):
-                raise ValueError("演奏と音声化の指示を確認してください")
+                raise ValueError(tr("演奏と音声化の指示を確認してください"))
             value=row[field]
             item["lock"+role]=value is not None
             item[field]=text(value,field,4096) if value is not None and value.strip() else ""

@@ -1,3 +1,5 @@
+[English](COMPOSITION-IF.en.md) · [日本語](COMPOSITION-IF.md) · [简体中文](COMPOSITION-IF.zh-CN.md) · [繁體中文](COMPOSITION-IF.zh-TW.md)
+
 # Cuelody 作曲設計 v2
 
 日本語で「最初の4小節はピアノだけ、5小節目でドラムを入れて、最後にピアノに戻して」と依頼できます。スキルは曲全体の希望と区間ごとの変化を英語で書き、プログラムが開始位置を計算します。ローカル ACE は Editor と共通の処理で演奏用の AR と音声化用の DiT を提案し、曲を生成します。

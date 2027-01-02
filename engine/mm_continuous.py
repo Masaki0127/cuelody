@@ -1,5 +1,6 @@
 """One growing ACE prompt history, one 25 Hz music sequence and one stereo render."""
 from __future__ import annotations
+from i18n import tr
 from copy import deepcopy
 from collections import deque
 import math
@@ -39,14 +40,14 @@ def curve(weights):
 def run_gpu(mgr,stage,phases=("ar","dit")):
     import common,mm_bridge
     if mgr.ready.get("owner")=="external":
-        raise RuntimeError("別のACEサービスが稼働中です。手動生成を終えてサービスを停止してから再試行してください")
-    mgr.stop("ACE の処理を切り替えます")
+        raise RuntimeError(tr("別のACEサービスが稼働中です。手動生成を終えてサービスを停止してから再試行してください"))
+    mgr.stop(tr("ACE の処理を切り替えます"))
     guard=common.lock("ace")
     if not guard:
-        raise RuntimeError("別のACE処理が進行中です")
+        raise RuntimeError(tr("別のACE処理が進行中です"))
     with guard:
         if ace_running():
-            raise RuntimeError("別のACEサービスを停止してから再試行してください")
+            raise RuntimeError(tr("別のACEサービスを停止してから再試行してください"))
         messages=deque(maxlen=1)
         def poll():
             if messages:
@@ -73,20 +74,20 @@ def read_render(folder,req,*,gain=None):
                 or trace["endReason"] not in ("stop","length")
                 or trace["endReason"]=="length" and n!=end["maxFrames"]
                 or codes[:resume]!=req["past"]):
-            raise ValueError("終止位置、終了理由または保持した演奏が一致しません")
+            raise ValueError(tr("終止位置、終了理由または保持した演奏が一致しません"))
         starts=[s["index"] for s in req["schedule"] if s["index"]>resume]
         if trace["prefixTokens"]!=[resume,*starts] or trace["correctedTokens"]!=sum(
                 v>0 for v in req["weights"][resume:min(n+1,end["maxFrames"])]):
-            raise ValueError("演奏の補正回数または参照履歴が設計と一致しません")
+            raise ValueError(tr("演奏の補正回数または参照履歴が設計と一致しません"))
     if (len(codes)!=n or len(data)!=len(codes)*1920 or not np.isfinite(data).all()
             or result["condition"]["caption"]!=req["dit"]
             or result.get("ditSchedule")!=req["ditSchedule"]):
-        raise ValueError("演奏の長さまたは音声化指示が設計と一致しません")
+        raise ValueError(tr("演奏の長さまたは音声化指示が設計と一致しません"))
     actual=result.get("windows",[])
     expected=list(mm_windows.windows(len(codes),req["ditSchedule"],resume))
     if [(w["start"],w["end"],w["locked"],w["redo"]) for w in actual]!=[
             (w["start"],w["end"],w["overlap"]-w["redo"],w["redo"]) for w in expected]:
-        raise ValueError("音声化の窓と重複が設計と一致しません")
+        raise ValueError(tr("音声化の窓と重複が設計と一致しません"))
     if gain is None:gain=min(1.,.94/max(float(np.max(np.abs(data))),1e-8))
     data[resume*1920:]*=gain
     return data,gain,result
@@ -150,7 +151,7 @@ def render_stems(m,folder,design,render_run,notify,*,endings=None):
             if endings is not None and run["last"]==len(weights):
                 mm_ending.prepare_run(p,run,req)
             mmake.write_json(stage/"request.json",req)
-            notify(inst["name"]+" の演奏を生成中")
+            notify((tr("合奏") if inst["name"]==mm_plan.MIX else inst["name"])+tr(" の演奏を生成中"))
             render_run(stage)
             data,gain,result=read_render(stage,req)
             energy+=float((data*data).sum(dtype="float64"))
@@ -160,7 +161,7 @@ def render_stems(m,folder,design,render_run,notify,*,endings=None):
                 endings[aid]=mm_ending.Stream(req,stage/"latent.npy",trace["endReason"],gain)
             elif (trace["correctedTokens"]!=sum(w>0 for w in req["weights"])
                     or trace["prefixTokens"]!=[r["index"] for r in req["schedule"]]):
-                raise ValueError("演奏の補正回数または参照履歴が設計と一致しません")
+                raise ValueError(tr("演奏の補正回数または参照履歴が設計と一致しません"))
             weights[run["first"]:run["last"]]=req["weights"]
             rel=f"audio/stems/{aid}.wav"
             tokens=f"tokens/{aid}.json"
@@ -205,7 +206,7 @@ def generate(mgr,design,audio,project,ffmpeg=None):
                 m["plan"]["assemblyWarnings"]=performance.cut_kit(m,folder,asset,ffmpeg)
                 for row in m["sections"]:performance.hits(m,row)
                 m["drums"].sort(key=lambda h:h["time"])
-        mgr.stage("ミックスとプロジェクトの保存")
+        mgr.stage(tr("ミックスとプロジェクトの保存"))
         master=(mm_ending.finish(m,folder,mgr,endings) if endings is not None else mm_render.render(m,folder))
         if endings is None and mm_render.trim_peak(m):
             master=mm_render.render(m,folder)

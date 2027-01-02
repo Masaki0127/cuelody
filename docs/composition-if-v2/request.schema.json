@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Cuelody 作曲依頼 v2",
+  "title": "Cuelody Compose v2",
   "type": "object",
   "properties": {
     "workspace_dir": {
@@ -9,14 +9,14 @@
       "examples": [
         "C:/Music"
       ],
-      "description": "呼び出し元の既存ローカルフォルダーの絶対パス。相対パスの起点。"
+      "description": "Existing absolute local folder used to resolve relative paths."
     },
     "mode": {
       "type": "string",
       "enum": [
         "music"
       ],
-      "description": "新曲の音源と編集用の .aim を作成する。"
+      "description": "Create a song and an editable .aim project."
     },
     "options": {
       "$ref": "#/$defs/Options"
@@ -26,7 +26,7 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9_.:-]+$",
-      "description": "新規依頼ごとに発行する ID。同じ内容の通信再送時だけ再利用する。",
+      "description": "Unique request ID. Reuse only to retry the same payload after a transport failure.",
       "examples": [
         "de4d012a-9c72-426b-a9a0-3a4f5757e110"
       ]
@@ -39,21 +39,21 @@
     "options",
     "request_id"
   ],
-  "description": "通常の新曲を1件だけ登録する。AR と DiT はローカル ACE が提案する。",
+  "description": "Queue one song. Local ACE suggests AR and DiT prompts.",
   "$defs": {
     "text": {
-      "description": "空文字・空白だけの文字列・制御用タグを除くテキスト。省略可能な値がなければキーごと省く。",
+      "description": "Text must contain meaningful characters and no control tags. Omit unused optional keys.",
       "type": "string",
       "minLength": 1,
       "pattern": "\\S"
     },
     "note": {
-      "description": "英語で書く具体的な音楽上の指示。",
+      "description": "Specific musical direction in English.",
       "$ref": "#/$defs/text",
       "maxLength": 2048
     },
     "instrumentName": {
-      "description": "トラックを識別する楽器名。区間の parts でもこの表記を使う。",
+      "description": "Instrument name identifying the track. Use the same spelling in parts.",
       "$ref": "#/$defs/text",
       "maxLength": 64,
       "examples": [
@@ -62,7 +62,7 @@
       ]
     },
     "instrument": {
-      "description": "楽器の名前と、全区間に共通するその楽器だけの方針。",
+      "description": "Instrument name and shared instructions for that instrument.",
       "type": "object",
       "required": [
         "name"
@@ -70,11 +70,11 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "他の楽器と重複しない登録名。",
+          "description": "Unique instrument name.",
           "$ref": "#/$defs/instrumentName"
         },
         "cue": {
-          "description": "全曲を通した役割、楽器の種類、音域、音色、奏法を英語で書く。",
+          "description": "Describe role, instrument type, register, timbre and playing technique in English.",
           "$ref": "#/$defs/note",
           "examples": [
             "Use a small acoustic kit with a short kick and dry rim clicks."
@@ -83,7 +83,7 @@
       }
     },
     "sectionName": {
-      "description": "曲内で一意の区間名。大文字と小文字は区別しない。% 、| 、角括弧、二重引用符は使えない。",
+      "description": "Unique section name ignoring case. Exclude %, |, square brackets and double quotes.",
       "$ref": "#/$defs/text",
       "maxLength": 48,
       "pattern": "^[^%|\\[\\]\"]+$",
@@ -94,7 +94,7 @@
       ]
     },
     "section": {
-      "description": "全楽器が共有する構成表の1行。必須は name と bars。曲の先頭が第1小節。",
+      "description": "One row shared by all instruments. Requires name and bars. The first bar is 1.",
       "type": "object",
       "required": [
         "name",
@@ -103,11 +103,11 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "区間を識別する表示名。指定された日本語の名前も使える。",
+          "description": "Display name identifying the section. Preserve the user's own names in any language.",
           "$ref": "#/$defs/sectionName"
         },
         "bars": {
-          "description": "この区間の長さを小節数で指定。開始小節の番号や秒数は書かない。",
+          "description": "Length in bars. Omit start bar and seconds.",
           "type": "integer",
           "minimum": 1,
           "maximum": 512,
@@ -117,7 +117,7 @@
           ]
         },
         "cue": {
-          "description": "この区間で何が変わるかを英語で書く。楽器の出入り、主題の変化、強弱、次の区間へのつなぎ方を具体化する。",
+          "description": "Describe changes in English. Specify entrances, exits, thematic development, dynamics and transition to the next section.",
           "$ref": "#/$defs/text",
           "maxLength": 320,
           "examples": [
@@ -125,21 +125,21 @@
           ]
         },
         "harmony": {
-          "description": "この区間に限った和声やコードの進み方。全体方針を具体化する。",
+          "description": "Local harmony or chord progression that develops the overall direction.",
           "$ref": "#/$defs/note",
           "examples": [
             "Move toward F major and leave the final chord unresolved."
           ]
         },
         "variation_of": {
-          "description": "先に出た区間の name と表記を一致させる。主題を変奏・再提示する関係を示す。音声を複製する指定とは異なる。",
+          "description": "Match the exact name of an earlier section to request a variation or return. This does not copy audio.",
           "$ref": "#/$defs/sectionName",
           "examples": [
             "Intro"
           ]
         },
         "parts": {
-          "description": "arrangement だけで使う楽器名ごとの局所指示。キーは instruments の登録名と完全一致。省略した楽器は通常どおり演奏し、休止時だけ rest を明示する。全曲で全楽器を休止にはできない。",
+          "description": "Local directions for arrangement only. Match instruments names exactly. Omitted instruments play as usual. Set rest only for silence. At least one instrument must play somewhere.",
           "type": "object",
           "propertyNames": {
             "$ref": "#/$defs/instrumentName"
@@ -161,7 +161,7 @@
       }
     },
     "part": {
-      "description": "この区間でこの楽器に適用する指示。演奏と休止のどちらか一つを選ぶ。",
+      "description": "Choose playing or resting for this instrument in this section.",
       "oneOf": [
         {
           "type": "object",
@@ -171,7 +171,7 @@
           "additionalProperties": false,
           "properties": {
             "cue": {
-              "description": "この楽器の区間固有の奏法、音域、リズムや止め方を英語で書く。",
+              "description": "Describe local technique, register, rhythm or cutoff in English.",
               "$ref": "#/$defs/note",
               "examples": [
                 "Accent the offbeats and stop on beat three of the final bar."
@@ -187,7 +187,7 @@
           "additionalProperties": false,
           "properties": {
             "rest": {
-              "description": "この楽器を区間全体で休ませる。cue と併用しない。",
+              "description": "Rest the instrument for the entire section. Omit cue.",
               "type": "boolean",
               "const": true
             }
@@ -196,8 +196,8 @@
       ]
     },
     "Design": {
-      "title": "Cuelody 作曲設計 v2",
-      "description": "通常の新曲の音楽設計。スキルは音楽の説明を英語で作成する。曲名、保存先、シード、譜面条件は実行設定で指定する。ACE が作る ar と dit、確定済みの指示、ABC、打点配置は含めない。",
+      "title": "Cuelody composition design v2",
+      "description": "Musical design for a new song. Write musical instructions in English. Supply title, destination, seed and score options separately. Leave generated ar and dit, locked prompts, ABC and drum hits out of design.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -206,7 +206,7 @@
       ],
       "properties": {
         "composition_mode": {
-          "description": "指示を切り替える単位。standard は全曲、continuous は合奏の区間、arrangement は区間ごとの楽器。スキルは先に方式を決める。",
+          "description": "Choose the scope first. standard covers the song, continuous addresses sections of the ensemble and arrangement addresses each instrument per section.",
           "type": "string",
           "enum": [
             "standard",
@@ -218,7 +218,7 @@
           ]
         },
         "prompt": {
-          "description": "全曲を貫く情景、ジャンル、主な楽器、音の質感や制約を英語で一度だけ書く。standard では曲の展開も含める。見出しや局所指示を含めた ACE 入力全体にも上限がある。",
+          "description": "Describe the scene, genre, instruments, texture and constraints once in English. Include the progression for standard. ACE also limits total input including headings and local cues.",
           "$ref": "#/$defs/text",
           "maxLength": 4000,
           "examples": [
@@ -226,7 +226,7 @@
           ]
         },
         "duration": {
-          "description": "standard の目安の長さを秒で指定。自然終了時は実際の長さに幅がある。区間がある方式は各行の bars とテンポ、拍子から計算する。",
+          "description": "Approximate seconds for standard. Natural endings vary. Section lengths are computed from bars, tempo and meter.",
           "type": "integer",
           "minimum": 1,
           "maximum": 600,
@@ -236,7 +236,7 @@
           ]
         },
         "bpm": {
-          "description": "四分音符を1拍とした毎分の拍数。区間がある場合は省略時に prompt 内の BPM、次に120を使う。標準方式で未指定の場合は ACE に任せる。",
+          "description": "Quarter notes per minute. With sections, defaults to the BPM in prompt or 120. Otherwise ACE can choose.",
           "type": "integer",
           "minimum": 1,
           "maximum": 300,
@@ -246,7 +246,7 @@
           ]
         },
         "meter": {
-          "description": "全曲の拍子。分子は1〜99、分母は2、4、8、16のいずれか。1小節の秒数は 240 × 分子 ÷ 分母 ÷ bpm。",
+          "description": "Global meter. Numerator 1–99 and denominator 2, 4, 8 or 16. Seconds per bar = 240 × numerator ÷ denominator ÷ bpm.",
           "type": "string",
           "pattern": "^[1-9][0-9]?/(2|4|8|16)$",
           "default": "4/4",
@@ -256,7 +256,7 @@
           ]
         },
         "keyscale": {
-          "description": "全曲の調。英大文字の主音に必要なら臨時記号と長調・短調を付ける。区間を指定した場合の既定は A minor。区間の和声変化は各行の harmony に書く。",
+          "description": "Global key. Uppercase tonic, optional accidental and major or minor. Defaults to A minor for sections. Use harmony for local changes.",
           "type": "string",
           "pattern": "^[A-G][#♯b♭]?\\s*(m|min|minor|maj|major)?$",
           "examples": [
@@ -266,40 +266,40 @@
           ]
         },
         "plan": {
-          "description": "全区間で共有する音楽上の方針。必要な項目だけ指定する。各区間の具体的な動きは cue に書く。",
+          "description": "Optional shared musical direction. Put individual changes in each cue.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "theme": {
-              "description": "主題を聴き分ける手掛かり。音の動き、リズム、反復や応答の関係を英語で書く。",
+              "description": "Describe the recognizable contour, rhythm, repetition and response in English.",
               "$ref": "#/$defs/note",
               "examples": [
                 "Two short rising notes lead to a sustained third note. Answer with the same rhythm in descending motion."
               ]
             },
             "harmony": {
-              "description": "全曲の和声の流れ。調の中心、緊張と解決、転調の方針を英語で書く。",
+              "description": "Describe tonal center, tension, resolution and modulation in English.",
               "$ref": "#/$defs/note",
               "examples": [
                 "Stay in D minor and briefly touch F major in the middle."
               ]
             },
             "ending": {
-              "description": "最後のフレーズ、止め方と余韻。ループ曲では冒頭へのつなぎ方を英語で書く。",
+              "description": "Describe the final phrase, stop and decay or the transition back to the opening of a loop in English.",
               "$ref": "#/$defs/note",
               "examples": [
                 "Resolve softly over low D on the final downbeat. Let the chord decay without another attack."
               ]
             },
             "loop": {
-              "description": "true ならループを意図し、自然終了の待機を無効にする。継ぎ目の滑らかさは別途試聴して確認する。",
+              "description": "true requests a loop and disables waiting for a natural ending. Listen to verify the seam.",
               "type": "boolean",
               "default": false
             }
           }
         },
         "structure": {
-          "description": "continuous と arrangement に必須。全区間を曲順に一度だけ並べる。合計1〜600秒。開始小節、開始秒、前後関係をプログラムで計算する。",
+          "description": "Required for continuous and arrangement. List sections in order once, totaling 1–600 seconds. Starts in bars and seconds and neighboring sections are computed.",
           "type": "array",
           "minItems": 1,
           "maxItems": 64,
@@ -308,7 +308,7 @@
           }
         },
         "instruments": {
-          "description": "arrangement のトラック一覧。楽器名の文字列、または共通の演奏条件を持つオブジェクト。名前を大文字小文字の違いだけで区別しない。",
+          "description": "Tracks for arrangement. Supply names or objects with shared playing instructions. Names must be unique ignoring case.",
           "type": "array",
           "minItems": 1,
           "maxItems": 32,
@@ -336,7 +336,7 @@
       },
       "oneOf": [
         {
-          "title": "曲全体に指示を出す",
+          "title": "Whole song",
           "properties": {
             "composition_mode": {
               "const": "standard"
@@ -346,7 +346,7 @@
           }
         },
         {
-          "title": "曲の途中で指示を切り替える",
+          "title": "By section",
           "required": [
             "structure"
           ],
@@ -366,7 +366,7 @@
           }
         },
         {
-          "title": "楽器ごとに曲の途中で指示を切り替える",
+          "title": "By instrument and section",
           "required": [
             "structure",
             "instruments"
@@ -444,7 +444,7 @@
           "minLength": 1,
           "maxLength": 65,
           "pattern": "^[^<>:\"/\\\\|?*\\x00-\\x1f]*[^<>:\"/\\\\|?*\\x00-\\x1f. ]$",
-          "description": "Windows のファイル名に使える曲名。指定された日本語は保持する。予約名は不可。"
+          "description": "Use a valid Windows filename for the title. Preserve the original language and avoid reserved names."
         },
         "seed": {
           "type": "integer",
@@ -453,13 +453,13 @@
           "examples": [
             42
           ],
-          "description": "再現用シード。省略時は実行 ID から決定。0も有効。"
+          "description": "Reproducible seed, including 0. Defaults to a value derived from the run ID."
         },
         "output_dir": {
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
-          "description": "保存先の親フォルダー。絶対パスまたは workspace_dir 基準。インストール先は指定不可。"
+          "description": "Parent output folder, absolute or relative to workspace_dir. Exclude the installation folder."
         },
         "ending_mode": {
           "type": "string",
@@ -468,14 +468,14 @@
             "legacy"
           ],
           "default": "natural",
-          "description": "natural は終止と余韻を待つ。legacy は指定尺を優先。plan.loop が true なら legacy。"
+          "description": "natural waits for a cadence and decay. legacy prioritizes duration. plan.loop uses legacy."
         }
       },
       "additionalProperties": false,
       "required": [
         "design"
       ],
-      "description": "通常の作曲では design に音楽設計を入れ、実行設定をその隣に書く。"
+      "description": "Put the musical plan in design and execution settings alongside it."
     }
   }
 }

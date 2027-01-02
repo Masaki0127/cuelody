@@ -64,6 +64,7 @@ class FormTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 form.prepare(o)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_wanted_repetition(self):
         o = example()
         a, b = o["structure"]

@@ -29,6 +29,6 @@ const licenses=await Promise.all(['react','react-dom','scheduler','lucide-react'
 await writeFile(path.join(destination,'ThirdPartyNotices.txt'),licenses.join('\n\n'))
 await copyFile('scripts/Project.ico',path.join(destination,'Project.ico'))
 // Electron's own licence files are already in the copied runtime.
-for(const f of ['LICENSE','THIRD_PARTY.md'])await copyFile('../'+f,path.join(destination,f==='LICENSE'?'LICENSE.Cuelody.txt':f))
-for(const f of ['Register.ps1','Register.cmd','README.md'])await copyFile(f,path.join(destination,f))
+for(const f of ['LICENSE','THIRD_PARTY.md','THIRD_PARTY.ja.md','THIRD_PARTY.zh-CN.md','THIRD_PARTY.zh-TW.md'])await copyFile('../'+f,path.join(destination,f==='LICENSE'?'LICENSE.Cuelody.txt':f))
+for(const f of ['Register.ps1','Register.cmd','README.md','README.ja.md','README.zh-CN.md','README.zh-TW.md'])await copyFile(f,path.join(destination,f))
 console.log(exe)

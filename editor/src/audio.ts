@@ -1,3 +1,4 @@
+import {tr} from './i18n.ts'
 import {active, asset, clamp, curve, len, net, sourceAt, valueAt} from './model.ts'
 import type {Project, Span, Clip, Codes, Param} from './model.ts'
 
@@ -45,7 +46,7 @@ export async function loadBank(p:Project,prev:Bank,progress:(s:string)=>void) {
   const map:Bank=new Map()
   for(const a of p.assets) {
     if(prev.has(a.id)){map.set(a.id,prev.get(a.id)!);continue}
-    progress('素材を展開中  '+(map.size+1)+' / '+p.assets.length+'    '+a.wav)
+    progress(tr("素材を展開中  ")+(map.size+1)+' / '+p.assets.length+'    '+a.wav)
     const data=await decode(await window.music.media(a.id,'wav'))
     const tokens:Codes|undefined=a.tokens?JSON.parse(new TextDecoder().decode(await window.music.media(a.id,'tokens'))):undefined
     map.set(a.id,{data,peaks:new Peaks(data),tokens})

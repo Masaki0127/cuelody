@@ -1,4 +1,5 @@
 """不変の版を作り、検査を通過した工程だけを再開に使う。"""
+from i18n import tr
 import re
 import shutil
 import tempfile
@@ -30,37 +31,37 @@ def safe_title(s):
 def check_ref(out,m,rel):
     p=moved(out/rel).resolve()
     if not p.is_relative_to(out) or not p.is_file() or sha(p)!=m["hashes"].get(rel):
-        raise ValueError("以前の検査結果とファイルが一致しません "+rel)
+        raise ValueError(tr("以前の検査結果とファイルが一致しません ")+rel)
     return p
 def write_report(root,m):
     info=m.get("audio_info",{})
-    lines=[f"# {m['title']}　{m['run_id']}","",f"状態　{m['state']}  ",f"保存先　{root}  ",
-           f"音源　{m.get('audio',m.get('input',''))}  ",f"SHA-256　{m.get('audio_sha256','未確定')}  ",
-           f"指定 BPM　{m['options'].get('bpm','指定なし')}　音源の推定 BPM　{info.get('bpm') or '未計測'}  ",
-           f"長さ　{info.get('duration_ms','—')} ms　{info.get('sample_rate','—')} Hz　ピーク {info.get('peak_dbfs','—')} dBFS",
+    lines=[f"# {m['title']}　{m['run_id']}","",tr("状態　{0}  ", m['state']),tr("保存先　{0}  ", root),
+           tr("音源　{0}  ", m.get('audio', m.get('input', ''))),f"SHA-256　{m.get('audio_sha256',tr('未確定'))}  ",
+           tr("指定 BPM　{0}　音源の推定 BPM　{1}  ", m['options'].get('bpm', tr('指定なし')), info.get('bpm') or tr('未計測')),
+           tr("長さ　{0} ms　{1} Hz　ピーク {2} dBFS", info.get('duration_ms', '—'), info.get('sample_rate', '—'), info.get('peak_dbfs', '—')),
            "",*["- "+str(x) for x in info.get("warnings",[])],""]
     if m["options"].get("score_only"):
-        lines=lines[:4]+["内部楽譜の下書きのみ。WAV は生成しません。",""]
+        lines=lines[:4]+[tr("内部楽譜の下書きのみ。WAV は生成しません。"),""]
     if m.get("project"):
-        lines.extend(["Cuelody プロジェクト　["+m["project"]+"]("+m["project"]+")",""])
+        lines.extend([tr("Cuelody プロジェクト　[")+m["project"]+"]("+m["project"]+")",""])
     if m.get("plan"):
-        lines.extend(["生成前の設計　[composition-plan.json](composition-plan.json)",""])
+        lines.extend([tr("生成前の設計　[composition-plan.json](composition-plan.json)"),""])
     if m.get("ending"):
         import mm_ending
         lines.extend(mm_ending.summary(m["ending"]))
     elif info.get("tail") and m["mode"]=="inspect":
         tail=info["tail"]
-        lines.extend(["## 曲末の波形", "",
-            f"末尾100ms RMS {tail['rms100']:.2f} dBFS　末尾10ms ピーク {tail['peak10']:.2f} dBFS",
-            "波形からモデルの終了理由は判定できません。",""])
+        lines.extend([tr("## 曲末の波形"), "",
+            tr("末尾100ms RMS {0} dBFS　末尾10ms ピーク {1} dBFS", f"{tail['rms100']:.2f}", f"{tail['peak10']:.2f}"),
+            tr("波形からモデルの終了理由は判定できません。"),""])
     if m.get("form"):
         form=m["form"]
         lines.extend(arrangement_audit.summary(form) if form["mode"] in ("arrangement","continuous") else song_form.summary(form))
-    lines+=["## 確認事項","",*["- "+str(x) for x in m.get("warnings",[])]]
+    lines+=[tr("## 確認事項"),"",*["- "+str(x) for x in m.get("warnings",[])]]
     if m.get("error"): lines+=["",m["error"]]
     if m.get("instructions"): lines+=["",m["instructions"]]
     if not m["options"].get("score_only"):
-        lines+=["","音源の先頭を0 msとします。音の立ち上がりとの距離やBPMは推定で、演奏意図によるずれを含みます。詳細は report.json を参照してください。"]
+        lines+=["",tr("音源の先頭を0 msとします。音の立ち上がりとの距離やBPMは推定で、演奏意図によるずれを含みます。詳細は report.json を参照してください。")]
     atomic(root/"report.md","\n".join(lines)+"\n")
     atomic(root/"report.json",{k:m[k] for k in ("run_id","state","audio_info","form","score","project","design","plan","composition_mode","ending","warnings","error","instructions") if k in m})
 
@@ -87,7 +88,7 @@ def execute(mgr,spec):
     title=safe_title(o.get("title") or prev.get("title") or (src.stem if src else "Untitled"))
     target=Path(o["output_dir"]) if "output_dir" in o else (parent.parent if parent else ws/"outputs"/"cuelody"/title)
     root=(target/j).resolve()
-    if root.is_relative_to(ROOT) or root.drive.startswith("\\"): raise ValueError("出力先を変更してください")
+    if root.is_relative_to(ROOT) or root.drive.startswith("\\"): raise ValueError(tr("出力先を変更してください"))
     root.mkdir(parents=True,exist_ok=False)
     m=dict(run_id=j,mode=mode,parent=spec.get("parent"),workspace_dir=str(ws),output_dir=str(root),
            title=title,state="running",stages={},hashes={},versions=versions(),events=mgr.events,
@@ -143,24 +144,24 @@ def execute(mgr,spec):
         m["form"]=song_form.audit(o,trace)
 
     def finish_form():
-        stage("曲構成検査")
+        stage(tr("曲構成検査"))
         form=m["form"]
         if m.get("ending"):
             audit=m["ending"]
             form["ending"]=audit
             form["warnings"].extend(audit["warnings"])
-            form["errors"].extend("曲末　"+v for v in audit["errors"])
+            form["errors"].extend(tr("曲末　")+v for v in audit["errors"])
         m["warnings"].extend(form["warnings"])
         atomic(root/"structure.json",form)
         hashed(root/"structure.json")
         if form["errors"]:
             if m.get("ending",{}).get("passed") is False:
-                m["instructions"]="曲末は要確認です。採用候補と理由を report.md に保存しました。"
+                m["instructions"]=tr("曲末は要確認です。採用候補と理由を report.md に保存しました。")
                 return False
-            m["instructions"]=("曲構成が未達です。report.md の要修正区間を聴き、.aim で修正して再検査してください。"
-                if form["mode"] in ("arrangement","continuous") else "曲構成が未達です。report.md の要修正箇所を確認し、構成またはABCを直して新しい依頼として再実行してください。")
+            m["instructions"]=(tr("曲構成が未達です。report.md の要修正区間を聴き、.aim で修正して再検査してください。")
+                if form["mode"] in ("arrangement","continuous") else tr("曲構成が未達です。report.md の要修正箇所を確認し、構成またはABCを直して新しい依頼として再実行してください。"))
             return False
-        complete("曲構成検査")
+        complete(tr("曲構成検査"))
         return True
 
     def finish(state,error=None):
@@ -191,15 +192,15 @@ def execute(mgr,spec):
         if not src and prev.get("input"):
             src=moved(prev["input"])
             if prev.get("input_hash") and sha(src)!=prev["input_hash"]:
-                raise ValueError("入力が変わりました。--source で新しい音源を明示してください")
+                raise ValueError(tr("入力が変わりました。--source で新しい音源を明示してください"))
         if src and src.suffix.lower()==mmake.PROJECT_EXTENSION:
-            stage("プロジェクト検証")
+            stage(tr("プロジェクト検証"))
             m["input_project"]=str(src)
             project=root/("song"+mmake.PROJECT_EXTENSION)
             copy_checked(src,project)
             src=load_project(project)
             keep_project(project)
-            complete("プロジェクト検証")
+            complete(tr("プロジェクト検証"))
         if src:
             m["input"]=str(src)
             m["input_hash"]=sha(src)
@@ -213,7 +214,7 @@ def execute(mgr,spec):
                     project=root/("song"+mmake.PROJECT_EXTENSION)
                     shutil.copyfile(check_ref(parent,prev,prev["project"]),project)
                     if sha(load_project(project))!=m["input_hash"]:
-                        raise ValueError("保存済みプロジェクトと検査済みWAVが一致しません")
+                        raise ValueError(tr("保存済みプロジェクトと検査済みWAVが一致しません"))
                     (root/"master.wav").unlink()
                     keep_project(project)
                 session=prev.get("ace_session_id") or prev.get("ace_result",{}).get("session_id")
@@ -225,20 +226,20 @@ def execute(mgr,spec):
                 elif session:
                     record_score(song_form.past_trace(ROOT/"ace/songs/versions",session),session)
         if mode=="inspect":
-            if not src: raise ValueError("検査対象がありません")
+            if not src: raise ValueError(tr("検査対象がありません"))
             audio=src
         else:
             folder=root/"audio"
             if not o.get("score_only"): folder.mkdir()
             audio=folder/("audio"+(src.suffix.lower() if src else ".wav"))
             if src:
-                stage("音源確定")
+                stage(tr("音源確定"))
                 copy_checked(src,audio)
-                if sha(audio)!=m["input_hash"]: raise ValueError("入力音源が変更されました")
-                complete("音源確定")
+                if sha(audio)!=m["input_hash"]: raise ValueError(tr("入力音源が変更されました"))
+                complete(tr("音源確定"))
             else:
                 if not o.get("prompt"):
-                    raise ValueError("確定音源を指定してください")
+                    raise ValueError(tr("確定音源を指定してください"))
                 stage("ACE")
                 import mm_plan
                 mm_plan.finalize(o,mgr)
@@ -273,9 +274,9 @@ def execute(mgr,spec):
                     tmp.rename(audio)
                 complete("ACE")
                 if o.get("score_only"):
-                    if not m.get("score"): raise ValueError("ACEの楽譜が取得できませんでした")
+                    if not m.get("score"): raise ValueError(tr("ACEの楽譜が取得できませんでした"))
                     return finish("completed" if finish_form() else "partial")
-        stage("音源検査")
+        stage(tr("音源検査"))
         if src and src==root/"master.wav":
             if mode=="inspect":
                 hashed(src)
@@ -289,22 +290,22 @@ def execute(mgr,spec):
             if not m.get("project") or not m.get("form"): raise
             meta=mmake.wav_info(audio)
             length=meta["duration"]
-            m["form"]["errors"].append(f"0.000〜{length:.3f}秒　{exc}")
+            m["form"]["errors"].append(tr("0.000〜{0}秒　{1}", f'{length:.3f}', exc))
             info=dict(duration_ms=round(length*1000),sample_rate=meta["rate"],warnings=[str(exc)],silent=True,
                       silence_ms=[[0,round(length*1000)]],onsets_ms=[],section_stats=[])
         if (mode=="inspect" and not m.get("ending") and info.get("tail")
                 and not m.get("loop") and not m.get("form",{}).get("loop")):
             tail=info["tail"]
             if not tail["quiet"]:
-                info["warnings"].append("末尾に強い音が残っています。意図した終わり方か確認してください")
+                info["warnings"].append(tr("末尾に強い音が残っています。意図した終わり方か確認してください"))
             if tail["restartAt"] is not None:
-                info["warnings"].append(f"{tail['restartAt']:.3f}秒付近　余韻の後の再発音を確認してください")
+                info["warnings"].append(tr("{0}秒付近　余韻の後の再発音を確認してください", f"{tail['restartAt']:.3f}"))
         m["audio_info"]={k:v for k,v in info.items() if k not in ("onsets_ms","section_stats")}
         m["audio_sha256"]=sha(audio)
         if mode!="inspect":
             m["audio"]=audio.relative_to(root).as_posix()
             hashed(audio)
-        complete("音源検査")
+        complete(tr("音源検査"))
         if m.get("form"):
             if m.get("ending"):
                 m["form"]["ending"]=m["ending"]

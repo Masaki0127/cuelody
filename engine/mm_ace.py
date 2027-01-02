@@ -5,16 +5,17 @@ import os, sys, json, argparse, re
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from i18n import tr
 from mm_util import ACE_VERSION, OFFLINE, ace_env, install_root
 from mm_windows import CONTEXT, windows
 
 BASE=install_root()/"ace"
 def configure():
     if not Path(sys.executable).samefile(BASE/"rocm/Scripts/python.exe"):
-        raise RuntimeError("ACE 専用環境で実行してください")
+        raise RuntimeError(tr("ACE 専用環境で実行してください"))
     from importlib.metadata import version
     if version("acemusic")!=ACE_VERSION:
-        raise RuntimeError(f"ACE Music {ACE_VERSION} が必要です。uv run engine/setup_ace.py を実行してください")
+        raise RuntimeError(tr("ACE Music {0} が必要です。uv run engine/setup_ace.py を実行してください", ACE_VERSION))
     os.environ.update(**OFFLINE,**ace_env(BASE),PYTHONDONTWRITEBYTECODE="1",ACEMUSIC_LOOP_DEPTH="2",
         ACEMUSIC_WEIGHT_BITS="4",ACEMUSIC_NANOVLLM_BITS="4")
     from acemusic.host.logging_setup import configure as logs
@@ -42,7 +43,7 @@ def text_ids(request, caption, tokenizer):
         style=request["styleCodes"]
         if (not isinstance(style,list) or not 1<=len(style)<=500 or
                 any(type(v) is not int or not 0<=v<32768 for v in style)):
-            raise ValueError("スタイル参照は最大20秒の演奏トークンです")
+            raise ValueError(tr("スタイル参照は最大20秒の演奏トークンです"))
         text=contract.add_style(text,style,slot=True,turn=False)
     plan=contract.replace_cot_caption(thought,caption)
     if score:
@@ -80,7 +81,7 @@ def proposal(lm,r,item,folder,seed):
     lm.run(job,receive)
     value=" ".join(str(meta.get("caption") or "").split())
     if not value or value==caption or meta.get("caption_source")!="cot":
-        raise ValueError(item["name"]+" の説明を生成できませんでした。再提案または手入力してください")
+        raise ValueError(item["name"]+tr(" の説明を生成できませんでした。再提案または手入力してください"))
     if item.get("solo"):
         # Later sentences often describe the development of a whole band.
         value=re.split(r"(?<=[.!?])\s+",value,maxsplit=1)[0]
@@ -103,13 +104,13 @@ def describe(r,folder):
         try:
             for i,item in enumerate(r["queries"]):
                 item=with_performance(item,answers)
-                notify(f"ACE · 指示を提案中 {i+1}/{len(r['queries'])}　{item['name']}")
+                notify(tr("ACE · 指示を提案中 {0}/{1}　{2}", i + 1, len(r['queries']), item['name']))
                 value=proposal(lm,r,item,folder,item["seed"])
                 if item.get("solo"):
                     score=backing_mentions(value,item["solo"])
                     for retry in (1,2):
                         if not score:break
-                        notify(f"ACE · 独奏の指示を再提案中　{item['name']}")
+                        notify(tr("ACE · 独奏の指示を再提案中　{0}", item['name']))
                         candidate=proposal(lm,r,item,folder,(item["seed"]+retry)%2147483648)
                         n=backing_mentions(candidate,item["solo"])
                         if n<score:value,score=candidate,n
@@ -149,7 +150,7 @@ def make_codes(r,options,trace):
     import torch
     from tokenizers import Tokenizer
     from acemusic.backend.pytorch.lm_nanovllm import AceMusicFlashNanoVLLMLM
-    notify("ACE · 演奏モデル読込中")
+    notify(tr("ACE · 演奏モデル読込中"))
     tok=Tokenizer.from_file(str(BASE/"models/lm/tokenizer.json"))
     with torch.inference_mode():
         lm=AceMusicFlashNanoVLLMLM(BASE/"models/lm",device="cuda",eager=False)
@@ -159,11 +160,11 @@ def make_codes(r,options,trace):
             resume=r.get("resumeAt",0)
             vocab=lm.stage_ids("music",not ending)
             if [z for z in vocab if z not in lm.stops]!=list(range(lm.first,lm.first+32768)):
-                raise RuntimeError("ACE の語彙と保存済みコードに互換性がありません")
+                raise RuntimeError(tr("ACE の語彙と保存済みコードに互換性がありません"))
             lm.row_of={u:j for j,u in enumerate(vocab)}
             stops=[lm.row_of[x] for x in lm.stops] if ending else []
             if ending and (not stops or len(r["past"])!=resume):
-                raise ValueError("終了信号または演奏の再開位置が不正です")
+                raise ValueError(tr("終了信号または演奏の再開位置が不正です"))
             runner.set_vocabulary(vocab)
             # Quoted bars condition the answer but remain separate, fixed
             # clips on the timeline. Never include them twice in the output.
@@ -189,20 +190,20 @@ def make_codes(r,options,trace):
                 trace["prefixTokens"].append(len(prefix)-len(context))
                 ids=r.get("nativePrefix") or text_ids(r,cap,tok)
                 if len(ids)+len(prefix)+(stop-start)+8>runner.context:
-                    raise ValueError("演奏区間と参照履歴がモデルの範囲を超えます")
+                    raise ValueError(tr("演奏区間と参照履歴がモデルの範囲を超えます"))
                 if contrast:
                     if other is None:
                         other=other_cache(runner,torch)
                         other.set_vocabulary(vocab)
                     reference_ids=text_ids(r,prev,tok)
                     if len(reference_ids)+len(prefix)+len(w)+8>runner.context:
-                        raise ValueError("確率補正用の直前の指示と履歴がモデルの上限を超えます")
+                        raise ValueError(tr("確率補正用の直前の指示と履歴がモデルの上限を超えます"))
                     ref=prefill(other,reference_ids+prefix)
                     last=max(j for j,wt in enumerate(w) if wt)
                 logits=prefill(runner,ids+prefix)
                 lm.ring=None
                 for j in range(stop-start):
-                    if (start+j)%25==0: notify("ACE · 音楽トークン %d / %d"%(start+j,frames))
+                    if (start+j)%25==0: notify(tr("ACE · 音楽トークン %d / %d")%(start+j,frames))
                     if contrast and w[j]:
                         z=logits+w[j]*(logits-ref)
                         trace["correctedTokens"]+=1
@@ -232,19 +233,19 @@ def render_codes(codes,request):
     """The suffix belongs to DiT only. codes.json must remain the AR output."""
     following=request.get("following",[])
     if not isinstance(following,list) or len(following)>CONTEXT or len(codes)<2:
-        raise ValueError("音声化の後続トークンが不正です")
+        raise ValueError(tr("音声化の後続トークンが不正です"))
     combined=codes+following
     if len(combined)>15000 or not all(type(v)==int and 0<=v<32768 for v in combined):
-        raise ValueError("音声化するトークンの長さまたは値が不正です")
+        raise ValueError(tr("音声化するトークンの長さまたは値が不正です"))
     return combined
 
 def output_pcm(pcm,frames,kept):
     import numpy as np
     if len(pcm)!=frames*1920 or not np.isfinite(pcm).all():
-        raise ValueError("ACEの出力サンプル数・音量を確認してください")
+        raise ValueError(tr("ACEの出力サンプル数・音量を確認してください"))
     output=pcm[:kept*1920]
     if float(np.max(np.abs(output)))<1e-5:
-        raise ValueError("ACEの出力サンプル数・音量を確認してください")
+        raise ValueError(tr("ACEの出力サンプル数・音量を確認してください"))
     return output
 
 def run(stage,folder):
@@ -278,7 +279,7 @@ def run(stage,folder):
                            "--audio-device","cuda:0","--bits","4"])
     commands=worker_commands(cfg)
     commands.pop("lm",None)
-    notify("ACE · 音声化モデル読込中")
+    notify(tr("ACE · 音声化モデル読込中"))
     from acemusic.timeline import Window
     p=Pipeline(commands,folder/"logs",quiet=True)
     try:
@@ -290,7 +291,7 @@ def run(stage,folder):
                   timesignature=r["meter"].split("/")[0],keyscale=r["key"],vocal_language="unknown",caption_source="given")
         s.state=dict(condition=cond,music_tokens=codes,lm_complete=True,music_limit=len(codes),stage="music")
         s.status="running"
-        notify("ACE · 固定トークンを音声化")
+        notify(tr("ACE · 固定トークンを音声化"))
         schedule=r.get("ditSchedule")
         resume=r.get("resumeAt",0)
         if resume:
@@ -300,7 +301,7 @@ def run(stage,folder):
             audio=np.fromfile(folder/"prefix.f32","<f4").reshape(-1,2)
             if (latent.shape!=(resume,s.timeline.latent_dim) or len(audio)!=resume*1920
                     or not np.isfinite(latent).all() or not np.isfinite(audio).all()):
-                raise ValueError("保持する演奏と音声化の履歴が一致しません")
+                raise ValueError(tr("保持する演奏と音声化の履歴が一致しません"))
             s.timeline.latent=latent
             s.timeline.committed=len(audio)
             s.timeline.retake=True
@@ -316,7 +317,7 @@ def run(stage,folder):
                     s.state["condition"]={**cond,"caption":caption}
                     p.prepare_dit_condition(s.state["condition"],seed=options["seed"]).receive()
                     previous=caption
-                notify(f"ACE · 音声化 {entry['end'] / 25:.2f} / {len(codes)/25:.2f} 秒")
+                notify(tr("ACE · 音声化 {0} / {1} 秒", f"{entry['end'] / 25:.2f}", f'{len(codes) / 25:.2f}'))
                 p.render_window(s,Window(**entry))
             s.append(*s.timeline.finish())
         pcm=output_pcm(committed_pcm(s.pcm),len(codes),len(original))
@@ -326,7 +327,7 @@ def run(stage,folder):
         (folder/"result.json").write_text(json.dumps(dict(options=options,condition=cond,ditSchedule=schedule,
             windows=[{k:e.get(k) for k in ("start","end","locked","redo","steps","sampler")}
                      for e in s.events if e["event"]=="dit"]),ensure_ascii=False),encoding="utf8")
-        notify("ACE · 音声化完了")
+        notify(tr("ACE · 音声化完了"))
     except RuntimeError as exc:
         # Read the failing worker's diagnostic while its temporary logs still exist.
         cause=p.why(exc)

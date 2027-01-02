@@ -1,7 +1,19 @@
 ---
 name: cuelody-edit
-description: 既存の Cuelody プロジェクト（.aim）や WAV の具体的な編集に使う。音量・フェード・打点・演奏・音色の変更や楽器追加に対応する。相談、新しい曲の作曲、形式変換や再開は対象外。
+description: Edit a specified existing Cuelody .aim or WAV. Adjust levels, fades, drums, performance or timbre, or add a track. 对指定的现有 Cuelody 项目或 WAV 进行编辑，调整音量、淡入淡出、鼓点、演奏或音色，添加音轨。 對指定的現有 Cuelody 專案或 WAV 進行編輯，調整音量、淡入淡出、鼓點、演奏或音色，新增音軌。 既存の Cuelody プロジェクト（.aim）や WAV の具体的な編集に使う。音量・フェード・打点・演奏・音色の変更や楽器追加に対応する。相談、新しい曲の作曲、形式変換や再開は対象外。
 ---
+
+## English
+
+Respond in the user’s language. Use English for new ACE directions. Keep titles, fixed prompts, identifiers and paths verbatim. For examples only, call skill_help with topic="cuelody-edit" and lang="en", "ja", "zh-CN" or "zh-TW". Do not run examples. Open the named .aim or import the WAV into a new folder. Use dit for sound alone. Use ar with keep_score=false to change melody, or true to preserve melody and chords if eligible. Explain why an unavailable score blocks that request. Save a copy, validate it and verify unchanged regions.
+
+## 简体中文
+
+请用用户的语言回答。新增的 ACE 音乐指示用英语撰写，保留原曲名、固定提示词、标识符和路径。只咨询用法时，调用 skill_help 并指定 lang="zh-CN"，不要生成或编辑。请打开指定的 .aim 或将 WAV 导入新目录。只改音色用 dit。改旋律用 ar 和 keep_score=false，保留旋律与和弦时确认乐谱可用并设为 true。乐谱不可用时解释原因，不能擅自改变旋律。另存并验证未编辑的范围。
+
+## 繁體中文
+
+請用使用者的語言回答。新增的 ACE 音樂指示用英語撰寫，保留原曲名、固定提示詞、識別符號和路徑。只諮詢用法時，呼叫 skill_help 並指定 lang="zh-TW"，不要生成或編輯。請開啟指定的 .aim 或將 WAV 匯入新目錄。只改音色用 dit。改旋律用 ar 和 keep_score=false，保留旋律與和絃時確認樂譜可用並設為 true。樂譜不可用時解釋原因，不能擅自改變旋律。另存並驗證未編輯的範圍。
 
 # 既存曲を編集する
 
@@ -29,6 +41,6 @@ ACE 用のリクエスト JSON では新しく書く `cue`、`ar`、`dit` と下
 
 ## 終了までの追跡
 
-`workspace_dir` は呼び出し元の絶対パス。投稿や再開は新しい `request_id` を発行し、同じ内容の通信再送だけ同じ ID を使う。受付後は再投稿せず、`job_status(job_id)` で1秒から最大15秒まで間隔を延ばしながら終了まで追う。中止の依頼は対象の `cancel_job`。実行ID、成果物の実際のパス、検査結果、未達・失敗の理由と再開方法を日本語で伝える。
+`workspace_dir` は呼び出し元の絶対パス。投稿や再開は新しい `request_id` を発行し、同じ内容の通信再送だけ同じ ID を使う。受付後は再投稿せず、`job_status(job_id)` で1秒から最大15秒まで間隔を延ばしながら終了まで追う。中止の依頼は対象の `cancel_job`。実行ID、成果物の実際のパス、検査結果、未達・失敗の理由と再開方法をユーザーの使用言語で伝える。
 
 `project` の `regenerate` と `add_track` は非同期。`open`、`validate` などその場で結果を返す操作は追跡不要。音源やプロジェクトを外部に送らない。

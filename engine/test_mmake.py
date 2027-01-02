@@ -45,6 +45,7 @@ class ProjectTest(unittest.TestCase):
                  condition=dict(keyscale="D minor",duration_seconds=48.))
         return self.q|dict(method="ar",keep_score=True,start=.813,history=.2)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_score_state_fixture(self):
         self.fill()
         data=mm.read_json(Path(__file__).resolve().parents[1]/"editor/test/fixture/score-state.json")
@@ -81,6 +82,7 @@ class ProjectTest(unittest.TestCase):
         self.m["assets"][0]["condition"]=no|dict(keyscale="A minor")
         self.assertEqual(takes.prepare(self.m,self.folder,q)["key"],"A minor")
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_keep_score_legacy_opt_out_and_errors(self):
         import project_client
         self.scored()
@@ -103,6 +105,7 @@ class ProjectTest(unittest.TestCase):
         self.m["assets"][0].pop("score")
         with self.assertRaisesRegex(ValueError,"楽譜"):takes.prepare(self.m,self.folder,q|dict(keep_score=True))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_cover_uses_style_slot_and_no_original_performance(self):
         q=self.scored()
         req=takes.prepare(self.m,self.folder,q,include_following=True)
@@ -141,6 +144,7 @@ class ProjectTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"スタイル"):
                     mm_ace.text_ids(ar|dict(styleCodes=invalid),ar["ar"],tok)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_cover_retains_only_the_selected_music_and_original_dit_context(self):
         self.scored()
         q={k:v for k,v in self.q.items() if k not in ("folder","model")}
@@ -253,6 +257,7 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(req["arContext"]+req["past"],list(range(20))+[73]*10)
         self.assertEqual((req["score"],req["planDuration"],req["key"]),(a["score"],48,"D minor"))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_version_and_locks(self):
         self.fill()
         mm.save(self.m,self.folder,self.dst)

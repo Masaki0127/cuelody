@@ -1,6 +1,7 @@
 import {contextBridge,ipcRenderer} from 'electron'
 import type {MMAPI} from './model.ts'
 const api:MMAPI={
+  language:choice=>ipcRenderer.invoke('music:language',choice),
   propose:(options,rethink,manual)=>ipcRenderer.invoke('music:propose',options,rethink,manual),
   proposeTrack:(model,instrument,rethink,manual)=>ipcRenderer.invoke('music:propose',undefined,rethink,manual,{model,instrument}),
   proposeTake:(model,take)=>ipcRenderer.invoke('music:propose',undefined,false,false,{model,take}),

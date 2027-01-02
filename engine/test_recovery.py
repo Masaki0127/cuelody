@@ -12,7 +12,7 @@ class Recovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             for d in ("app","logs","state"): (root/d).mkdir()
-            for f in ("common.py","manager.py","mm_util.py"):
+            for f in ("common.py","manager.py","mm_util.py","i18n.py"):
                 shutil.copyfile(APP/f,root/"app"/f)
             code="""
 import sys

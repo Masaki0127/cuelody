@@ -43,6 +43,7 @@ class InstallCLI(unittest.TestCase):
                 self.assertEqual(self.exe.read_bytes(), b"current")
                 setup_ace.fetch.assert_called_once()
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_foreign_binary_is_not_replaced(self):
         self.exe.write_bytes(b"unrecognized")
         with self.assertRaisesRegex(ValueError, "上書きしません"):
@@ -50,6 +51,7 @@ class InstallCLI(unittest.TestCase):
         setup_ace.fetch.assert_not_called()
         self.assertEqual(self.exe.read_bytes(), b"unrecognized")
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_wrong_extracted_hash_keeps_previous(self):
         with zipfile.ZipFile(self.archive, "w") as z:
             z.writestr("acemusic.exe", b"wrong")
@@ -109,6 +111,7 @@ class Contracts(unittest.TestCase):
         with patch.object(w, "endpoint", return_value={"readiness":"failed"}):
             self.assertRaises(RuntimeError, self.s.wait_ready, time.monotonic()+2)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_smaller_retry_and_failure_cause(self):
         with patch.object(w, "endpoint", side_effect=[
                 {"readiness":"warming", "smaller":{"retrying":True}},

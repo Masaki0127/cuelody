@@ -3,16 +3,28 @@ const {app,BrowserWindow,dialog,shell}=require('electron')
 const path=require('node:path')
 const fs=require('node:fs')
 const assert=require('node:assert/strict')
+const restoreLanguage=process.argv.includes('--restore-language')
+const languages=restoreLanguage||process.argv.includes('--languages')
 const aceTake=process.argv.includes('--ace-take')
 const promptPreview=process.argv.includes('--prompt-preview')
 const editedSong='Warm felt piano with a soft attack and short room reverb. Keep the low register clear.'
 const jobs=process.argv.includes('--cpu-jobs')
-const root=path.resolve(__dirname,'results',promptPreview?'prompt-preview':aceTake?'ace-take':jobs?'jobs':'aim-v2')
+const root=path.resolve(__dirname,'results',languages?'languages':promptPreview?'prompt-preview':aceTake?'ace-take':jobs?'jobs':'aim-v2')
 const project=process.env.AIM_TEST_PROJECT||path.join(root,'fixture.aim')
 process.env.AIM_TEST_OFFSCREEN='1'
+if(languages){
+  app.disableHardwareAcceleration()
+  delete process.env.CUELODY_LANG
+  app.getPreferredSystemLanguages=()=>['fr-CA','zh-Hant-HK','ja-JP']
+}else process.env.CUELODY_LANG='ja'
 const profile=path.join(root,'TestProfile')
 fs.mkdirSync(profile,{recursive:true})
 app.setPath('userData',profile)
+// The isolated Windows profile used for development may not have a Music folder.
+const testMusic=path.join(profile,'Music')
+fs.mkdirSync(testMusic,{recursive:true})
+app.setPath('music',testMusic)
+if(languages&&!restoreLanguage)fs.rmSync(path.join(profile,'language.json'),{force:true})
 const copy=path.join(root,'検査用.aim')
 const out=path.join(root,'編集結果.aim')
 const wav=path.join(root,'書出し.wav')
@@ -82,6 +94,52 @@ async function test(){
     return
   }
   await waitIdle()
+  if(languages){
+    // Start from the OS preference, then switch without discarding a live project.
+    const locale=()=>js('document.documentElement.lang')
+    if(restoreLanguage){
+      assert.equal(await locale(),'zh-CN')
+      assert.equal(await js("document.querySelector('.languagePicker select').value"),'zh-CN')
+      await fill('.languagePicker select','auto')
+      await until("document.documentElement.lang==='zh-TW'")
+      console.log('LANGUAGE RESTORED')
+      return
+    }
+    assert.equal(await locale(),'zh-TW')
+    const original=await js("document.querySelector('.project strong').innerText")
+    const draft='楽曲をつくる / 段落 / 局部提示詞 / New song'
+    const selector='.languagePicker select'
+    for(const lang of ['ja','en','zh-CN','zh-TW','auto']){
+      await fill(selector,lang)
+      const expected=lang==='auto'?'zh-TW':lang
+      await until("document.documentElement.lang==="+JSON.stringify(expected)+" && document.querySelector('.languagePicker select').value==="+JSON.stringify(lang))
+      assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'language.json'),'utf8')).choice,lang)
+      const t=text=>expected==='ja'?text:require('../src/locales/'+expected+'.json')[text]
+      assert.equal(await js("document.querySelector('.project strong').innerText"),original)
+      await press(t('演奏から再生成'))
+      await until("!!document.querySelector('.scoreChoice')")
+      assert.ok(await js("document.querySelector('.scoreChoice').innerText.includes("+JSON.stringify(t('メロディとコードを保つ'))+")"))
+      if(lang==='ja')await fill('.draft',draft)
+      assert.equal(await js("document.querySelector('.draft').value"),draft)
+      if(lang==='auto')break
+      for(const width of [1020,1480]){
+        win.setSize(width,width===1020?720:960)
+        await capture(lang+'-'+width)
+        const overflow=await js("Array.from(document.querySelectorAll('header button,.modes button,.toolbar .action,.tabs button,.params .field')).filter(b=>b.clientWidth && b.scrollWidth>b.clientWidth+2).map(b=>b.innerText)")
+        assert.deepEqual(overflow,[],lang+' '+width)
+      }
+      await press(t('新規作曲  Ctrl+N'))
+      await until("!!document.querySelector('.composeTop')")
+      assert.ok(await js("document.querySelector('.modal').innerText.includes("+JSON.stringify(t('指示の出し方'))+")"))
+      await capture(lang+'-compose')
+      await press(t('閉じる'))
+      await press(t('アレンジ編集'))
+      console.log('LANGUAGE OK',lang)
+    }
+    await fill(selector,'zh-CN')
+    await until("document.documentElement.lang==='zh-CN'")
+    return
+  }
   if(promptPreview){
     // Edit the in-memory copy only, then restore it without generating or saving audio.
     const song=await js("document.querySelector('.globalPrompt .words').textContent")

@@ -1,7 +1,7 @@
 {
   "name": "cuelody",
   "productName": "Cuelody",
-  "description": "Cuelody ローカル楽曲エディター",
+  "description": "Cuelody local music editor",
   "version": "2.2.0",
   "license": "MIT",
   "private": true,
@@ -14,7 +14,7 @@
     "check": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
-    "test": "npm run check && npm run build && node --experimental-strip-types --test test/model.test.mjs && electron test/smoke.cjs && electron test/smoke.cjs --restore-mm && electron test/smoke.cjs --cpu-jobs",
+    "test": "npm run check && npm run build && node --experimental-strip-types --test test/model.test.mjs && electron test/smoke.cjs && electron test/smoke.cjs --restore-mm && electron test/smoke.cjs --cpu-jobs && electron test/smoke.cjs --languages && electron test/smoke.cjs --restore-language",
     "pack": "npm run check && npm run build && node scripts/package.mjs",
     "dist": "npm run pack && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/archive.ps1"
   },

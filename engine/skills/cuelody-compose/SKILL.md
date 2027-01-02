@@ -1,7 +1,19 @@
 ---
 name: cuelody-compose
-description: Cuelody とローカルの ACE Music でオリジナル曲を作り、WAV と編集用の .aim を保存する。全曲・区間別・楽器別の作曲、ABC 下書き、作曲直後の楽器追加や部分再生成に使う。
+description: Compose original music locally with Cuelody and ACE Music. Create a WAV, an editable .aim, sections, stems, ABC drafts or alternate takes. 用 Cuelody 和本地 ACE Music 创作原创音乐，生成 WAV 和可编辑的 .aim，支持分段、分轨、乐谱草稿和重新生成。 用 Cuelody 和本地 ACE Music 創作原創音樂，生成 WAV 和可編輯的 .aim，支援分段、分軌、樂譜草稿和重新生成。 Cuelody とローカルの ACE Music でオリジナル曲を作り、WAV と編集用の .aim を保存する。全曲・区間別・楽器別の作曲、ABC 下書き、作曲直後の楽器追加や部分再生成に使う。
 ---
+
+## English
+
+Respond in the user’s language. Use English for new ACE directions. Keep titles, fixed prompts, identifiers and paths verbatim. For examples only, call skill_help with topic="cuelody-compose" and lang="en", "ja", "zh-CN" or "zh-TW". Do not run examples. Use standard for one brief, continuous for a section timeline and arrangement for separate instruments. For a normal song submit one options.design. Never mix it with locked text, ABC or hit data. Preview requests stop at preview_design.
+
+## 简体中文
+
+请用用户的语言回答。新增的 ACE 音乐指示用英语撰写，保留原曲名、固定提示词、标识符和路径。只咨询用法时，调用 skill_help 并指定 lang="zh-CN"，不要生成或编辑。全曲用 standard，分段用 continuous，分轨用 arrangement。一般作曲只提交一次 options.design。固定指示、ABC 和鼓点另用详细格式。用户只要预览时执行 preview_design 后停止。
+
+## 繁體中文
+
+請用使用者的語言回答。新增的 ACE 音樂指示用英語撰寫，保留原曲名、固定提示詞、識別符號和路徑。只諮詢用法時，呼叫 skill_help 並指定 lang="zh-TW"，不要生成或編輯。全曲用 standard，分段用 continuous，分軌用 arrangement。一般作曲只提交一次 options.design。固定指示、ABC 和鼓點另用詳細格式。使用者只要預覽時執行 preview_design 後停止。
 
 # 新曲の作成
 
@@ -11,7 +23,7 @@ description: Cuelody とローカルの ACE Music でオリジナル曲を作り
 
 ## 作曲リクエストの JSON は英語で作成する
 
-- 日本語で依頼を受け、説明・確認は日本語でよい。`options.design` の `prompt`、`plan` の説明、各区間・楽器・パートの `cue`、和声の説明は自然な英語で書く。日本語の依頼文は会話に残す。原文用のキーは追加しない。
+- 英語・日本語・簡体字中国語・繁体字中国語に対応する。説明・確認はユーザーの使用言語に合わせる。`options.design` の `prompt`、`plan` の説明、各区間・楽器・パートの `cue`、和声の説明は自然な英語で書く。依頼文の原文は会話に残す。原文用のキーは追加しない。
 - 新しい区間名・楽器名は英語を基本とする。指定された曲名・表示名、確定文、識別子、パス、楽譜を翻訳しない。`variation_of` は前の区間名、`parts` のキーは楽器の登録名に一致させる。
 - 通常の新曲は設計までを担当する。ローカル ACE が演奏用の AR と音声化用の DiT を作る。`design` に `ar`、`dit`、`author`、`instructions`、固定フラグを入れない。提案に失敗したら理由と対象を伝える。
 - 先に曲の流れを決め、主題、和声、楽器の出入り、休止、終わり方を確認する。テンポ、拍子、調、小節数はユーザー指定を優先。構成を任されたら曲に合った区間を設計する。
@@ -61,7 +73,7 @@ description: Cuelody とローカルの ACE Music でオリジナル曲を作り
 
 ## 完了確認
 
-`workspace_dir` は呼び出し元の絶対パス。投稿や再開は新しい `request_id` を発行し、同じ内容の通信再送だけ同じ ID を使う。受付後は再投稿せず、`job_status(job_id)` で1秒から最大15秒まで間隔を延ばしながら終了まで追う。中止の依頼は対象の `cancel_job`。実行ID、成果物の実際のパス、検査結果、未達・失敗の理由と再開方法を日本語で伝える。
+`workspace_dir` は呼び出し元の絶対パス。投稿や再開は新しい `request_id` を発行し、同じ内容の通信再送だけ同じ ID を使う。受付後は再投稿せず、`job_status(job_id)` で1秒から最大15秒まで間隔を延ばしながら終了まで追う。中止の依頼は対象の `cancel_job`。実行ID、成果物の実際のパス、検査結果、未達・失敗の理由と再開方法をユーザーの使用言語で伝える。
 
 新曲の既定は `options.ending_mode="natural"`。終盤だけの再試行は同じジョブ内で最大2回。ループなら `design.plan.loop=true`、指定尺優先は `options.ending_mode="legacy"`。`partial` なら `report.md` の未達理由と該当する時刻を伝える。依頼のない再生成・切り取り・フェード・編集はしない。
 

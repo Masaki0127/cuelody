@@ -1,7 +1,9 @@
 import test from 'node:test'
+import {setLocale,isChoice,systemLanguage,tr} from '../src/i18n.ts'
+setLocale('ja')
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {scoreState} from '../src/model.ts'
+import {scoreState,trackLabel} from '../src/model.ts'
 import {arrange,bar,changeClip,choose,curve,draft,instructions,mark,normalize,point,round,setContrast,setLock,shortPrompt,sourceAt,split,tokenRatio,transfer,updatePrompts,valueAt} from '../src/model.ts'
 import {applyProposals,compositionPrompt,globalPrompt,localPrompts,promptRows,promptSource,setGlobalPrompt,songPlan,songRuns,sourceDraft,takeRequests} from '../src/model.ts'
 const mk=()=>normalize({
@@ -319,4 +321,34 @@ test('continuous alpha applies to the pulse without changing the lead or the adj
    for(const t of [4,4.24,4.96])assert.equal(instructions(p,'t',t).alpha,v)
    assert.equal(instructions(p,'t',3).ar,'B')
  }
+})
+
+test('OS language order, Chinese script override and English fallback',()=>{
+  for(const [input,expected] of [
+    [[], 'en'],[['ko-KR'],'en'],[['fr-CA','ja-JP','en-US'],'ja'],[['en-CA','zh-TW'],'en'],
+    [['zh-Hans-TW'],'zh-CN'],[['zh_SG'],'zh-CN'],[['zh'],'zh-CN'],[['zh-Hant'],'zh-TW'],
+    [['zh-HK'],'zh-TW'],[['zh-MO'],'zh-TW'],[['zh_TW'],'zh-TW']
+  ])assert.equal(systemLanguage(input),expected)
+  assert.ok(isChoice('auto'))
+  for(const invalid of ['__proto__','constructor','zh','',null,[]])assert.equal(isChoice(invalid),false)
+})
+
+test('Editor catalogs, built-in track labels and project data are independent',()=>{
+  const p=mk(),before=JSON.stringify(p)
+  const load=lang=>JSON.parse(readFileSync(new URL('../src/locales/'+lang+'.json',import.meta.url),'utf8'))
+  const en=load('en')
+  try{
+    for(const lang of ['en','zh-CN','zh-TW']){
+      const messages=load(lang)
+      assert.deepEqual(Object.keys(messages).sort(),Object.keys(en).sort())
+      setLocale(lang)
+      for(const [key,value] of Object.entries(messages)){
+        assert.ok(value.trim(),key)
+        assert.equal(tr(key),value)
+      }
+      assert.equal(trackLabel(p.tracks[1]),messages['ドラム'])
+      assert.equal(trackLabel({kind:'audio',name:'ドラム'}),'ドラム')
+      assert.equal(JSON.stringify(p),before)
+    }
+  }finally{setLocale('ja')}
 })

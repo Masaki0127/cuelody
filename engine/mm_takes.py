@@ -1,5 +1,6 @@
 """Turn a selected region into reversible takes. No inference runs on import."""
 from __future__ import annotations
+from i18n import tr
 from copy import deepcopy
 import time, math, uuid, hashlib
 import numpy as np
@@ -35,8 +36,8 @@ def selected_codes(m,folder,track,start,end,strict=True,*,prefix=False):
         if not active(c) or c["track"]!=track or not within(c,start,end):continue
         a=assets[c["asset"]]
         if strict:
-            require(a.get("tokens"),"元の音楽トークンがありません。音声化のみは選べません。")
-            require(c["start"]<=last+.0001,"トークンのない隙間を含む範囲です")
+            require(a.get("tokens"),tr("元の音楽トークンがありません。音声化のみは選べません。"))
+            require(c["start"]<=last+.0001,tr("トークンのない隙間を含む範囲です"))
         elif c["start"]>last+.04:
             parts=[];rows=[]
         if not a.get("tokens"):
@@ -45,12 +46,12 @@ def selected_codes(m,folder,track,start,end,strict=True,*,prefix=False):
         if t0>=t1:continue
         codes,i,stop=_code_slice(folder,a,c,t0,t1)
         j=min(len(codes),round(stop))
-        if strict:require((j>i or prefix and round(stop)==i) and stop<=len(codes)+1,"トークンのない区間があります")
+        if strict:require((j>i or prefix and round(stop)==i) and stop<=len(codes)+1,tr("トークンのない区間があります"))
         if j>i:
             parts.extend(codes[i:j])
             rows.append(dict(asset=a["id"],begin=i,end=j,fromTime=t0,toTime=t1))
         last=t1
-    if strict:require(last>=end-.0001 and (parts or prefix),"対象全体の音楽トークンが必要です")
+    if strict:require(last>=end-.0001 and (parts or prefix),tr("対象全体の音楽トークンが必要です"))
     elif last<end-.04:return [],[]
     return parts,rows
 
@@ -71,7 +72,7 @@ def score_source(m,folder,track,start,end):
     for c in sorted(m["clips"],key=lambda c:c["start"]):
         if c["track"]==track and within(c,start,end):
             groups.setdefault(c["asset"],[]).append(c)
-    reason="選択範囲全体に対応する楽譜と演奏トークンがありません。"
+    reason=tr("選択範囲全体に対応する楽譜と演奏トークンがありません。")
     candidates=[a for a in reversed(m["assets"]) if a["id"] in groups and a.get("score") and a.get("tokens")]
     candidates.sort(key=lambda a:not any(active(c) for c in groups[a["id"]]))
     for a in candidates:
@@ -81,19 +82,19 @@ def score_source(m,folder,track,start,end):
         if not mmake.number(origin) or not _covers(
                 (c for c in clips if abs(c["start"]-origin-c["in"])<=.0001
                  and abs(c["end"]-origin-c["out"])<=.0001),start,end):
-            reason="移動・複製・伸縮した演奏は楽譜と位置が合いません。"
+            reason=tr("移動・複製・伸縮した演奏は楽譜と位置が合いません。")
             continue
         try:header=song_form.read_score(a["score"],header_only=True)
         except ValueError:
-            reason="元の楽譜の先頭を読み取れません。"
+            reason=tr("元の楽譜の先頭を読み取れません。")
             continue
         if header["bpm"]!=m["bpm"] or header["meter"]!=m["meter"]:
-            reason="曲のテンポまたは拍子が楽譜の先頭と異なります。"
+            reason=tr("曲のテンポまたは拍子が楽譜の先頭と異なります。")
             continue
         try:
             prefix,_=selected_codes(m,folder,track,0,start,prefix=True)
         except ValueError:
-            return None,"曲の頭から選択範囲までの演奏トークンが途切れています。"
+            return None,tr("曲の頭から選択範囲までの演奏トークンが途切れています。")
         condition=a.get("condition") or {}
         settings=a.get("settings") or {}
         duration=next(d for d in (a.get("scoreDuration"),condition.get("duration_seconds"),
@@ -151,21 +152,21 @@ def following_codes(m,folder,track,start,limit=mm_windows.CONTEXT):
 def prepare(m,folder,q,*,include_following=False):
     mmake.check_model(m)
     start,end,track,method=q["start"],q["end"],q["track"],q["method"]
-    require(method in ("ar","dit"),"再生成方法を確認してください")
-    require("keep_score" not in q or type(q["keep_score"]) is bool,"keep_score は真偽値です")
-    require(not q.get("keep_score") or method=="ar","楽譜は「演奏から再生成」で使用できます。")
+    require(method in ("ar","dit"),tr("再生成方法を確認してください"))
+    require("keep_score" not in q or type(q["keep_score"]) is bool,tr("keep_score は真偽値です"))
+    require(not q.get("keep_score") or method=="ar",tr("楽譜は「演奏から再生成」で使用できます。"))
     require(mmake.number(start) and mmake.number(end) and 0<=start<end<=m["duration"]+.00001 and
-             .07999<=end-start<=600,"再生成は0.08〜600秒の範囲です")
+             .07999<=end-start<=600,tr("再生成は0.08〜600秒の範囲です"))
     t=next((t for t in m["tracks"] if t["id"]==track),None)
-    require(t and t.get("kind")!="drums","演奏トラックを選んでください")
+    require(t and t.get("kind")!="drums",tr("演奏トラックを選んでください"))
     cuts=[c for c in m["clips"] if c["track"]==track and active(c) and within(c,start,end)]
-    require(cuts and not any(c.get("locked") for c in cuts),"固定された区間を外し、演奏のある範囲を選んでください")
+    require(cuts and not any(c.get("locked") for c in cuts),tr("固定された区間を外し、演奏のある範囲を選んでください"))
     active_prompts=[p for p in m["prompts"] if p["track"]==track and active(p)]
     def prompt_at(sec):
         return _prompt_at(active_prompts,sec)
     initial=prompt_at(start+.000001)
     seed=int(q.get("seed",0))
-    require(0<=seed<=4294967295,"seed の範囲を確認してください")
+    require(0<=seed<=4294967295,tr("seed の範囲を確認してください"))
     # Only an explicitly provided first-row override can replace a stored caption.
     # DiT-only takes inherit the actual performance, never an unused AR edit.
     def resolve(p,role,first):
@@ -173,19 +174,19 @@ def prepare(m,folder,q,*,include_following=False):
         value=(q.get(role) if first else None) or p.get("draft"+role.title()) or p.get(role)
         if value is None and role=="ar":value=m["plan"].get("prompt","")
         if not value and role=="dit":value=p.get("ar") or q.get("ar")
-        require(isinstance(value,str) and 0<len(value.strip())<=4096,"演奏・音声化のプロンプトが必要です")
+        require(isinstance(value,str) and 0<len(value.strip())<=4096,tr("演奏・音声化のプロンプトが必要です"))
         return value.strip()
     ar=resolve(initial,"ar",True)
     dit=resolve(initial,"dit",True)
     bars=float(curve_value(m,track,"history",start,q.get("history",4)))
-    require(0<=bars<=32,"参照履歴は0〜32小節です")
+    require(0<=bars<=32,tr("参照履歴は0〜32小節です"))
     bar=bar_seconds(m["meter"],m["bpm"])
     length=max(2,round(25*(end-start)))
     frozen=None;sources=[]
     if method=="dit":
         frozen,sources=selected_codes(m,folder,track,start,end)
         length=len(frozen)
-    require(2<=length<=15000,"対象の長さが音声化の範囲を超えます")
+    require(2<=length<=15000,tr("対象の長さが音声化の範囲を超えます"))
     past,history=selected_codes(m,folder,track,max(0,start-bars*bar),start,False) if bars else ([],[])
     keep=min(15000-length,round(25*bar*bars))
     # A stretched phrase can contain more IDs than the permitted prefix.
@@ -204,7 +205,7 @@ def prepare(m,folder,q,*,include_following=False):
             break
     prior=prompt_at(start-.0001).get("ar") or initial.get("ar",ar)
     alpha=float(q.get("alpha",0))
-    require(0<=alpha<=1,"α は 0〜1 です")
+    require(0<=alpha<=1,tr("α は 0〜1 です"))
     schedule=[]
     audio=_tones(history,active_prompts,dit) if past else []
     applied=[]
@@ -216,7 +217,7 @@ def prepare(m,folder,q,*,include_following=False):
         caption=resolve(p,"ar",not i)
         tone=resolve(p,"dit",not i)
         ix=offset(a)
-        require(ix<offset(b) and ix<length,"区間が短すぎます。25 Hz の境界を確認してください")
+        require(ix<offset(b) and ix<length,tr("区間が短すぎます。25 Hz の境界を確認してください"))
         lead=p.get("leadBars",0) if a==p.get("start") else 0
         switch=round(((p.get("targetSeconds",a) if abs(p.get("targetSeconds",a)-a)<.021 else a)-start-lead*bar)*25)
         if not lead or switch<0 or not i or switch<=schedule[-1]["index"]:
@@ -259,7 +260,7 @@ def prepare(m,folder,q,*,include_following=False):
         score,key,prefix=source["score"],source["key"],source["prefix"]
         # make_codes appends past to arContext. Do not repeat those bars.
         split=len(prefix)-len(past)
-        require(split>=0 and prefix[split:]==past,"曲頭からの演奏と直前の参照が一致しません。")
+        require(split>=0 and prefix[split:]==past,tr("曲頭からの演奏と直前の参照が一致しません。"))
         extra.update(arContext=prefix[:split],planDuration=source["planDuration"])
     elif "keep_score" not in q and start==0 and abs(end-m["duration"])<.00001:
         score=next((a.get("score","") for a in m["assets"] if a["id"]==initial.get("asset")),"")
@@ -282,7 +283,7 @@ def prepare(m,folder,q,*,include_following=False):
     else:
         wt=[alpha if i<25 else 0. for i in range(length)]
     fade_sec=float(q.get("fade",.055))
-    require(math.isfinite(fade_sec) and 0<=fade_sec<=2,"接続の長さを確認してください")
+    require(math.isfinite(fade_sec) and 0<=fade_sec<=2,tr("接続の長さを確認してください"))
     return dict(ditSchedule=audio,applied=applied,score=score,method=method,track=track,start=start,end=end,bpm=m["bpm"],meter=m["meter"],key=key,
          seed=seed,ar=ar,dit=dit,ditSeed=int(q.get("ditSeed",seed)),previous=prior,length=length,duration=(len(past)+length)/25,
          frozen=frozen,sourceRanges=sources,past=past,context=history,schedule=schedule,weights=wt,alpha=alpha,history=bars,
@@ -315,11 +316,11 @@ def _ref(m,a,b):
 def accept(model,folder,req,stage,*,whole_song=False):
     m=deepcopy(model)
     total=mmake.read_codes(stage/"codes.json")
-    require(total[:len(req["past"])]==req["past"],"参照トークンが一致しません")
+    require(total[:len(req["past"])]==req["past"],tr("参照トークンが一致しません"))
     generated=total[len(req["past"]):]
-    require(len(generated)==req["length"] and (req["method"]!="dit" or generated==req["frozen"]),"固定トークンが変わりました")
+    require(len(generated)==req["length"] and (req["method"]!="dit" or generated==req["frozen"]),tr("固定トークンが変わりました"))
     raw=np.fromfile(stage/"render.f32","<f4").reshape(-1,2)
-    require(len(raw)==len(total)*1920,"サンプル数が合いません")
+    require(len(raw)==len(total)*1920,tr("サンプル数が合いません"))
     start,end,track=req["start"],req["end"],req["track"]
     n=frame(end)-frame(start)
     y=fit(raw[len(req["past"])*1920:],n).copy()
@@ -345,7 +346,7 @@ def accept(model,folder,req,stage,*,whole_song=False):
     mmake.write_json(mmake.media_path(folder,raw_tokens,".json"),dict(rate=25,codes=total))
     data=mmake.read_json(stage/"result.json")
     if data.get("ditSchedule") is not None:
-        require(data["ditSchedule"]==req["ditSchedule"],"音声化の区間指示が一致しません")
+        require(data["ditSchedule"]==req["ditSchedule"],tr("音声化の区間指示が一致しません"))
     meta=dict(ditSchedule=req["ditSchedule"],schedule=req["schedule"],score=req.get("score",""),
               windows=data.get("windows",[]),seed=req["seed"],ditSeed=req["ditSeed"],prompt=req["ar"],dit=req["dit"],**ACE_MODEL,
               settings=data.get("options"),condition=data.get("condition"))

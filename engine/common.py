@@ -1,5 +1,6 @@
 """State shared by the command, the MCP server and the queue manager of one installation."""
 from __future__ import annotations
+from i18n import language, tr
 import os, sys, json, re, sqlite3, time, uuid, subprocess, shutil, msvcrt, contextlib, functools
 from pathlib import Path
 import psutil
@@ -19,12 +20,12 @@ def config():
 def _relocations(path, stamp):
     table = read(path)
     if table["version"] != 1:
-        raise ValueError("移動先一覧のバージョンを確認してください")
+        raise ValueError(tr("移動先一覧のバージョンを確認してください"))
     entries = {}
     for row in table["roots"]:
         a, b = Path(row["old"]), Path(row["new"])
         if not a.is_absolute() or not b.is_absolute() or ".." in (*a.parts, *b.parts) or a in entries:
-            raise ValueError("移動先一覧のパスが不正です")
+            raise ValueError(tr("移動先一覧のパスが不正です"))
         entries[a] = b
     return entries
 
@@ -47,28 +48,28 @@ def copy_checked(src,dst):
     with src.open("rb") as a,tmp.open("xb") as b:
         shutil.copyfileobj(a,b)
     if before!=stamp() or not before[0] or sha(tmp)!=sha(src):
-        raise ValueError("入力が空か書き出し中です。完成後に再開してください")
+        raise ValueError(tr("入力が空か書き出し中です。完成後に再開してください"))
     tmp.rename(dst)
 def local(s, base=None):
     if not isinstance(s,str) or not s.strip() or re.search(r'[\x00-\x1f*?"<>|]',s):
-        raise ValueError("ファイル名を確認してください")
+        raise ValueError(tr("ファイル名を確認してください"))
     p=Path(s)
     if p.drive.startswith("\\") or ":" in s[2:] or p.is_reserved():
-        raise ValueError("ローカルの通常ファイルだけ指定できます")
+        raise ValueError(tr("ローカルの通常ファイルだけ指定できます"))
     if not p.is_absolute():
-        if base is None or p.drive or p.root: raise ValueError("workspace_dir の絶対パスが必要です")
+        if base is None or p.drive or p.root: raise ValueError(tr("workspace_dir の絶対パスが必要です"))
         p=base/p
     p=p.resolve()
-    if p.drive.startswith("\\") or p.is_reserved(): raise ValueError("ローカルパスを指定してください")
+    if p.drive.startswith("\\") or p.is_reserved(): raise ValueError(tr("ローカルパスを指定してください"))
     return p
 def workspace(s):
     w=local(s)
-    if not w.is_dir(): raise ValueError(f"作業場所がありません {w}")
+    if not w.is_dir(): raise ValueError(tr("作業場所がありません {0}", w))
     return w
 
 def clean_env():
     env={k:v for k,v in os.environ.items() if k.upper() in (
-        "SYSTEMROOT","WINDIR","LOCALAPPDATA","APPDATA","PROGRAMDATA","USERPROFILE","HOMEDRIVE",
+        "CUELODY_LANG","SYSTEMROOT","WINDIR","LOCALAPPDATA","APPDATA","PROGRAMDATA","USERPROFILE","HOMEDRIVE",
         "HOMEPATH","TEMP","TMP","PROGRAMFILES","PROGRAMFILES(X86)","COMSPEC","USERNAME","NUMBER_OF_PROCESSORS",
         "PROCESSOR_ARCHITECTURE","PUBLIC","USERDOMAIN","OS","SYSTEMDRIVE","ALLUSERSPROFILE")}
     win=Path(os.environ["SystemRoot"])
@@ -86,6 +87,7 @@ def connection():
           id TEXT PRIMARY KEY, req TEXT UNIQUE, spec TEXT, state TEXT, stage TEXT,
           created REAL, started REAL, ended REAL, result TEXT, error TEXT, cancel INTEGER DEFAULT 0)""")
         db.execute("CREATE TABLE IF NOT EXISTS runtime(k TEXT PRIMARY KEY,v TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS job_languages(id TEXT PRIMARY KEY, language TEXT NOT NULL)")
         yield db
     finally: db.close()
 def single(db,sql,*args):
@@ -123,13 +125,13 @@ def kick():
           env=clean_env(),stdin=subprocess.DEVNULL,stdout=log,stderr=log,close_fds=True)
 def job(j):
     with connection() as db: r=single(db,"SELECT * FROM jobs WHERE id=?",j)
-    if not r: raise ValueError("実行IDが見つかりません")
+    if not r: raise ValueError(tr("実行IDが見つかりません"))
     return r
 def update(j,**fields):
     with connection() as db:
         db.execute("UPDATE jobs SET "+",".join(k+"=?" for k in fields)+" WHERE id=?",(*fields.values(),j))
 def check_cancel(j):
-    if job(j)["cancel"]: raise InterruptedError("指定されたジョブのキャンセル")
+    if job(j)["cancel"]: raise InterruptedError(tr("指定されたジョブのキャンセル"))
 def public(r):
     spec=json.loads(r["spec"])
     d=dict(job_id=r["id"],run_id=r["id"],state=r["state"],stage=r["stage"],mode=spec["mode"],
@@ -141,7 +143,7 @@ def public(r):
                 result[key]=str(moved(result[key]))
         d.update(result)
     if r["error"]:
-        d.update(error=r["error"],recovery="エラーを解消後 cuelody resume "+r["id"]+"。音源が壊れている場合は --source 完成.wav を追加")
+        d.update(error=r["error"],recovery=tr("エラーを解消後 cuelody resume ")+r["id"]+tr("。音源が壊れている場合は --source 完成.wav を追加"))
     return d
 def status(j):
     if str(j).startswith("project-"):
@@ -153,16 +155,16 @@ def status(j):
 
 def enqueue(spec,request_id):
     if not isinstance(request_id,str) or not re.fullmatch(r"[\w.:\-]{1,128}",request_id):
-        raise ValueError("request_id には一意な英数字・ハイフン等を指定してください")
+        raise ValueError(tr("request_id には一意な英数字・ハイフン等を指定してください"))
     key=json.dumps(spec,sort_keys=True,ensure_ascii=False,allow_nan=False)
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         r=single(db,"SELECT * FROM jobs WHERE req=?",request_id)
         if r:
-            if r["spec"]!=key: raise ValueError("同じrequest_idで内容が異なります")
+            if r["spec"]!=key: raise ValueError(tr("同じrequest_idで内容が異なります"))
         else:
             if spec["mode"]=="stop" and db.execute("SELECT 1 FROM jobs WHERE ended IS NULL").fetchone():
-                raise ValueError("待機中または処理中の仕事があります。停止を拒否しました")
+                raise ValueError(tr("待機中または処理中の仕事があります。停止を拒否しました"))
             if spec["mode"]=="start":
                 old=single(db,"SELECT * FROM jobs WHERE spec=? AND ended IS NULL",key)
                 if old:
@@ -170,7 +172,8 @@ def enqueue(spec,request_id):
                     return public(old)
             j=time.strftime("%Y%m%d-%H%M%S-")+uuid.uuid4().hex[:10]
             db.execute("INSERT INTO jobs(id,req,spec,state,stage,created) VALUES(?,?,?,?,?,?)",
-                       (j,request_id,key,"queued","受付済み",time.time()))
+                       (j,request_id,key,"queued",tr("受付済み"),time.time()))
+            db.execute("INSERT INTO job_languages VALUES(?,?)", (j, language()))
             r=single(db,"SELECT * FROM jobs WHERE id=?",j)
         db.commit()
     if not r["ended"]: kick()

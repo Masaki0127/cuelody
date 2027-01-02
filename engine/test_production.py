@@ -197,6 +197,7 @@ class Jobs(unittest.TestCase):
             self.assertEqual(self.execute("resume",{},parent=m["run_id"]),"partial")
         self.assertEqual(self.mgr.generate.call_count,4)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_failed_ending_stays_partial_and_preserves_audio(self):
         from test_ending import Sampler,options
         import mm_continuous
@@ -242,6 +243,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual(m["clips"][4]["start"],6.)
         self.assertEqual(m["clips"][4]["end"],m["duration"])
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_silent_wave_is_partial(self):
         import numpy as np
         def render(model,folder,dest=None):

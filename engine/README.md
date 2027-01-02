@@ -1,33 +1,35 @@
-# Cuelody エンジン
+[English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-ローカルの ACE Music で作曲し、`.aim` プロジェクトを編集する Windows 用のエンジンです。コマンド `cuelody`、MCP サーバー `cuelody`、Editor が同じエンジンを使います。導入方法は [SETUP.md](../docs/SETUP.md) にまとめています。
+# Cuelody engine and command line
 
-仮想環境の有効化、サーバーの起動、ポートの指定は不要です。処理は要求されたときに始まり、使われなくなったモデルは自動で終了します。
+The Editor, `cuelody` and the MCP server share one local engine. [Setup](../docs/SETUP.en.md) installs the base engine. [ACE Music](https://acemusic.ai) is needed to compose, regenerate and propose prompts. See [skills and examples](SKILLS.en.md) to use Claude Code or Codex.
 
-## 依頼のしかた
+## Languages
 
-| したいこと | Claude Code・Codex への依頼 | PowerShell |
-|---|---|---|
-| 新しい曲を作る | `cuelody-compose` スキル | `cuelody music`、`cuelody submit` |
-| 既存の曲を編集する | `cuelody-edit` スキル | `cuelody project` |
-| 曲を検査する | 「この .aim を検査して」 | `cuelody inspect` |
-| 使い方を調べる | 「Cuelody の使い方を教えて」 | `cuelody help` |
+The command follows your OS display languages. Use `--lang auto`, `--lang en`, `--lang ja`, `--lang zh-CN` or `--lang zh-TW` to override `CUELODY_LANG` for one invocation. The environment variable also works for installers and MCP. Restart the server to update its tool descriptions. Call `skill_help(topic="composition", lang="en")` for one localized page.
 
-[スキルの使い分けと依頼例](SKILLS.md) は `cuelody help all` でも読めます。
+A queued job records the submitting language for progress and reports. Reusing an ID never creates an extra job merely because the display language changes. JSON fields, state codes, identifiers, file paths and user-authored text retain their original meaning. No remote translation API runs.
 
-## PowerShell
+## PowerShell examples
 
-次はそれぞれ独立した例です。`--wait` を省くと受付IDがすぐに返ります。表示される job_id と run_id は同じです。
+Run the examples separately. `plan` and `schema` do not generate audio. Only submit an approved request. Without `--wait` submission returns the job ID immediately.
 
-~~~powershell
+```powershell
+cuelody --lang en help modes
 cuelody doctor
-cuelody music 'Original upbeat piano game theme, no vocals' --bpm 190 --duration 90 --wait
 cuelody plan --example arrangement
+cuelody schema request
+cuelody plan .\request.json --ready
 cuelody submit .\request.json --wait
+cuelody music "Original upbeat piano game theme, no vocals" --bpm 190 --duration 90 --wait
 cuelody project validate .\song.aim
 cuelody inspect .\song.aim --wait
+```
 
-$id = 'ここを実行IDに置換'
+Use your own ID in place of `RUN_ID`. `job_id` and `run_id` identify the same run. `status` without an ID shows the shared queue.
+
+```powershell
+$id = 'RUN_ID'
 cuelody status
 cuelody status $id
 cuelody wait $id
@@ -35,53 +37,27 @@ cuelody cancel $id
 cuelody resume $id --wait
 cuelody start --wait
 cuelody stop --wait
-~~~
+```
 
-- 通信の再送では、同じ依頼に同じ `--request-id` を使います。新しい依頼には別の ID を使います。内容が異なる再送は拒否します。
-- `cancel` は指定したジョブだけを止めます。モデルの読み込み中や推論中は、中止が確定するまで時間がかかることがあります。
-- 再開した結果は、元の実行と同じ親フォルダーに新しい ID で保存します。元の音源は上書きしません。`--output-dir` で保存先の親フォルダーを変更できます。
+Reuse `--request-id` only to retry identical content after a communication failure. Cancel targets just one job. Wait for confirmation when the model is loading. Resume creates a new run and checks previous hashes. Change its parent directory with `--output-dir`. Start preloads ACE and stop releases an idle managed worker.
 
-## 保存されるもの
+## Files and results
 
-既定の保存先は、呼び出した場所の `outputs\cuelody\曲名\実行ID` です。
+Check `output_dir`. The default CLI and skills path is `outputs\cuelody\<title>\<run_id>` under the workspace. Files depend on the operation.
 
-| ファイル | 用途 |
+| File | Purpose |
 |---|---|
-| `audio\audio.wav` | 検査済みの音源 |
-| `song.aim` | 編集用のプロジェクト。演奏、トークン、指示、配置、マスターを含む |
-| `composition-design.json`、`composition-plan.json` | 入力した設計と、実際に使った指示 |
-| `structure.json` | 区間の順序、長さ、音量、立ち上がりの検査 |
-| `score.abc`、`ace-plan.json` | ACE の内部楽譜と生成条件（取得できた場合） |
-| `manifest.json` | 版、条件、シード、ハッシュ、経過時間、再開に使う情報 |
-| `report.md`、`report.json` | 検査結果と要確認の時刻 |
+| `audio/audio.wav` | Checked audio |
+| `song.aim` | Editable project with takes, tokens, prompts and placement |
+| `composition-design.json`, `composition-plan.json` | Design submitted and directions used |
+| `structure.json` | Sections, timing, levels and onsets |
+| `score.abc`, `ace-plan.json` | Internal score and conditions if available |
+| `manifest.json` | Versions, seed, hashes, duration and recovery data |
+| `report.md`, `report.json` | Findings and times to check |
 
-`completed` は検査を通過した状態、`partial` は一部が未達の状態です。`failed` と `cancelled` の途中ファイルは完成品として使わないでください。
+`completed` passed checks. For `partial`, listen at the indicated times. Do not treat intermediary files from `failed` or `cancelled` as finished output. Local files live under `%LOCALAPPDATA%\Cuelody`. Look in `app` for code and manuals, `env` for management Python, `ffmpeg` for audio tools, `ace` and `ace.json` for generation, `state` for queue data and `logs` for diagnostics.
 
-## 導入先
+## Reference
 
-すべて `%LOCALAPPDATA%\Cuelody` にあります。
-
-| 場所 | 内容 |
-|---|---|
-| `app` | エンジン本体と説明書 |
-| `env` | 管理用の Python |
-| `ffmpeg` | FFmpeg |
-| `ace`、`ace.json` | ACE Music の実行環境、重み、設定 |
-| `state` | ジョブの台帳とロック |
-| `logs` | `runtime.jsonl` と `ace.log` |
-| `settings.json` | 待ち時間の設定（秒） |
-| `backups` | 変更前の Codex の設定 |
-
-コマンドは `~/.local/bin/cuelody.exe` に置きます。`settings.json` の既定値は、モデルの終了までの待機 600、管理プロセスの終了までの待機 15、読み込みの期限 1200、推論の期限 2400、停止の期限 90 です。
-
-## 仕組み
-
-管理プロセスは要求時に起動し、SQLite の台帳とプロセス間ロックで仕事を1件ずつ進めます。ACE とはループバック（`127.0.0.1`）だけで通信します。MCP は標準入出力で接続し、接続やツール一覧の取得では推論もダウンロードも始まりません。曲や指示を外部に送信しません。
-
-## 説明書
-
-- [作曲設計 v2](COMPOSITION-IF.md)　通常の新曲の入力項目
-- [詳細入力 v1](COMPOSITION-V1.md)　確定した指示、楽譜、打点を直接渡す入力
-- [曲の構成を指定する](SONG-FORM.md)　区間、楽譜、素材の引用、終わり方
-- [プロジェクトを扱う](PROJECT.md)　`.aim` の検査と編集
-- [ACE Music の構成](ACE.md)　版、規約、再検査
+- [New songs and JSON v2](COMPOSITION-IF.en.md) · [Advanced inputs v1](COMPOSITION-V1.en.md)
+- [Song form and scores](SONG-FORM.en.md) · [Editing projects](PROJECT.en.md) · [Model setup](ACE.en.md)

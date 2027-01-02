@@ -1,5 +1,6 @@
 """Continue a quoted phrase from its *placed* token history in the production queue."""
 from __future__ import annotations
+from i18n import tr
 from collections import deque
 from pathlib import Path
 import math
@@ -24,7 +25,7 @@ def continue_phrase(model,folder,section,run):
         track="keys",method="ar",ar=asset["prompt"],dit=asset["dit"],seed=asset["seed"],
         history=section.get("history",4),fade=.055))
     if not req["past"]:
-        raise ValueError("主題に対応する音楽トークンがありません")
+        raise ValueError(tr("主題に対応する音楽トークンがありません"))
     with tempfile.TemporaryDirectory(prefix="mm-response-") as temp:
         stage=Path(temp)
         mmake.write_json(stage/"request.json",req)
@@ -58,14 +59,14 @@ def ending_answer(model,folder,section,run):
     prompt=next(p for p in model["prompts"] if p.get("asset")==source and p.get("active",True))
     q=mm_takes.prepare(model,folder,dict(start=start,end=section["end"],track="keys",method="ar",
         ar=asset["prompt"],dit=asset["dit"],seed=asset["seed"],history=section.get("history",4)))
-    if not q["past"]:raise ValueError("主題に対応する音楽トークンがありません")
+    if not q["past"]:raise ValueError(tr("主題に対応する音楽トークンがありません"))
     # Take A and the drum grid still occupy the requested length.
     limits=mm_ending.bounds(model["plan"],start,score=True)
     limits["minFrames"]=max(2,math.ceil((section["end"]-start)*25-1e-7))
     limits["maxFrames"]=math.floor(limits["maxFrames"]-start*25+1e-7)
     limits["branch"]=max(0,2*math.ceil((limits["branch"]-start*25)/2))
     if limits["maxFrames"]<limits["minFrames"]:
-        raise ValueError("主題の応答を生成できる長さがありません")
+        raise ValueError(tr("主題の応答を生成できる長さがありません"))
     req={k:q[k] for k in ("bpm","key","meter","duration","length","seed","ditSeed","ar","dit","score")}
     req.update(arContext=q["past"],past=[],weights=[0.]*q["length"],ending=limits,retainLatent=True,
                schedule=[dict(index=0,ar=q["ar"])],ditSchedule=[dict(index=0,dit=q["dit"])])
@@ -105,21 +106,21 @@ def refine(mgr,model,folder,errors,endings=None):
     if not sections or errors:
         return
     if mgr.ready.get("owner")=="external":
-        errors.append("外部ACEが稼働中のため主題の応答は独立テイクのみです。停止後に応答を再生成してください")
+        errors.append(tr("外部ACEが稼働中のため主題の応答は独立テイクのみです。停止後に応答を再生成してください"))
         return
-    mgr.stop("主題のトークン履歴を参照して応答を作成")
+    mgr.stop(tr("主題のトークン履歴を参照して応答を作成"))
     guard=common.lock("ace")
     if not guard:
-        errors.append("ACEが使用中です。独立テイクを保存しました。主題の応答を再生成してください")
+        errors.append(tr("ACEが使用中です。独立テイクを保存しました。主題の応答を再生成してください"))
         return
     with guard:
         for section in sections:
             name=section["name"]
-            mgr.stage(f"主題の応答　{name}（参照 {section.get('history',4)} 小節）")
+            mgr.stage(tr("主題の応答　{0}（参照 {1} 小節）", name, section.get('history', 4)))
             messages=deque()
             def poll():
                 if messages:
-                    mgr.stage(f"応答 {name} · {messages.popleft()}")
+                    mgr.stage(tr("応答 {0} · {1}", name, messages.popleft()))
                 else:
                     common.check_cancel(mgr.j)
             def run(phase,stage):
@@ -132,4 +133,4 @@ def refine(mgr,model,folder,errors,endings=None):
                 else:
                     continue_phrase(model,folder,current,run)
             except (ValueError,RuntimeError,TimeoutError) as exc:
-                errors.append(f"{name}　履歴付き応答を作成できず独立テイクを保持しました。{str(exc)[:280]}")
+                errors.append(tr("{0}　履歴付き応答を作成できず独立テイクを保持しました。{1}", name, str(exc)[:280]))

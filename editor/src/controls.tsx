@@ -1,3 +1,4 @@
+import {tr} from './i18n.ts'
 import {useEffect,useState,type ReactNode,type ButtonHTMLAttributes} from 'react'
 import {clamp,round} from './model.ts'
 
@@ -24,7 +25,7 @@ export function Field({label,children}:{label:string;children:ReactNode}){
 }
 const colors=['#7bbaff','#4cdbc2','#b497ff','#52d6bc','#eaaa6d','#ed94ba','#a4cf75']
 export const sectionColor=(i:number)=>colors[Math.max(i,0)%colors.length]
-export const kindLabel={hat:'ハット',snare:'スネア',kick:'キック',fill:'フィル'}
+export const kindLabel=()=>({hat:tr("ハット"),snare:tr("スネア"),kick:tr("キック"),fill:tr("フィル")})
 export function Logo({big=false}:{big?:boolean}){
   return <svg viewBox="0 0 36 36" width={big?46:26} height={big?46:26} className="logo" aria-hidden>
     <rect x="1" y="1" width="34" height="34" rx="9" fill="#5ae2c3"/>

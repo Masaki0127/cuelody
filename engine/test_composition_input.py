@@ -71,6 +71,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8-sig")), data)
         self.assertEqual(list(self.ws.iterdir()), [path])
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_global_context_and_partial_lock(self):
         opts = self.examples["standard"]
         opts.update(plan=dict(theme="導入の主題", harmony="A minor", loop=True),
@@ -101,6 +102,7 @@ class InputTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rest"):
             self.check(opts)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_bad_shapes_and_section_reference(self):
         for change in (dict(global_prompt="copy"), dict(structure=[]), dict(plan={"extra":"unused"}),
                        dict(drum_mode="ace"), dict(instructions=[dict(section=False, instrument="合奏")])):

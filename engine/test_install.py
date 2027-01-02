@@ -100,6 +100,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(edited.read_bytes(), b"my version")
         self.assertFalse(mine.exists())
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_foreign_registrations_are_kept(self):
         foreign = self.skills("codex")[0]
         foreign.parent.mkdir(parents=True)

@@ -1,15 +1,15 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Cuelody 作曲 API",
+    "title": "Cuelody Composition API",
     "version": "2.2.0",
-    "description": "ローカルの新曲用。operationId は cuelody MCP のツール名。HTTP は組み込み用で自動起動しない。"
+    "description": "Local composition. Each operationId is an MCP tool. Embedded HTTP is opt-in."
   },
   "paths": {
     "/v2/preview": {
       "post": {
         "operationId": "preview_design",
-        "summary": "作曲設計を検査する。推論・登録なし。",
+        "summary": "Check design without inference or submission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -155,7 +155,7 @@
         },
         "responses": {
           "200": {
-            "description": "設計の確認",
+            "description": "Design preview",
             "content": {
               "application/json": {
                 "schema": {
@@ -165,7 +165,7 @@
             }
           },
           "422": {
-            "description": "入力を確認してください。",
+            "description": "Check your input.",
             "content": {
               "application/json": {
                 "schema": {
@@ -180,7 +180,7 @@
     "/v2/jobs": {
       "post": {
         "operationId": "submit_job",
-        "summary": "設計から新曲を1件登録する。",
+        "summary": "Queue a new song from a design.",
         "requestBody": {
           "required": true,
           "content": {
@@ -329,7 +329,7 @@
         },
         "responses": {
           "202": {
-            "description": "受付済み。job_id で追跡する。",
+            "description": "Accepted. Track with job_id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -339,7 +339,7 @@
             }
           },
           "422": {
-            "description": "入力を確認してください。",
+            "description": "Check your input.",
             "content": {
               "application/json": {
                 "schema": {
@@ -354,7 +354,7 @@
     "/v2/jobs/{job_id}": {
       "get": {
         "operationId": "job_status",
-        "summary": "作曲ジョブの進行状況と結果を取得する。",
+        "summary": "Get job progress and results.",
         "parameters": [
           {
             "in": "path",
@@ -368,7 +368,7 @@
         ],
         "responses": {
           "200": {
-            "description": "現在の状態",
+            "description": "Current status",
             "content": {
               "application/json": {
                 "schema": {
@@ -378,7 +378,7 @@
             }
           },
           "404": {
-            "description": "該当する実行がありません。",
+            "description": "Run not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -394,18 +394,18 @@
   "components": {
     "schemas": {
       "text": {
-        "description": "空文字・空白だけの文字列・制御用タグを除くテキスト。省略可能な値がなければキーごと省く。",
+        "description": "Text must contain meaningful characters and no control tags. Omit unused optional keys.",
         "type": "string",
         "minLength": 1,
         "pattern": "\\S"
       },
       "note": {
-        "description": "英語で書く具体的な音楽上の指示。",
+        "description": "Specific musical direction in English.",
         "$ref": "#/components/schemas/text",
         "maxLength": 2048
       },
       "instrumentName": {
-        "description": "トラックを識別する楽器名。区間の parts でもこの表記を使う。",
+        "description": "Instrument name identifying the track. Use the same spelling in parts.",
         "$ref": "#/components/schemas/text",
         "maxLength": 64,
         "examples": [
@@ -414,7 +414,7 @@
         ]
       },
       "instrument": {
-        "description": "楽器の名前と、全区間に共通するその楽器だけの方針。",
+        "description": "Instrument name and shared instructions for that instrument.",
         "type": "object",
         "required": [
           "name"
@@ -422,11 +422,11 @@
         "additionalProperties": false,
         "properties": {
           "name": {
-            "description": "他の楽器と重複しない登録名。",
+            "description": "Unique instrument name.",
             "$ref": "#/components/schemas/instrumentName"
           },
           "cue": {
-            "description": "全曲を通した役割、楽器の種類、音域、音色、奏法を英語で書く。",
+            "description": "Describe role, instrument type, register, timbre and playing technique in English.",
             "$ref": "#/components/schemas/note",
             "examples": [
               "Use a small acoustic kit with a short kick and dry rim clicks."
@@ -435,7 +435,7 @@
         }
       },
       "sectionName": {
-        "description": "曲内で一意の区間名。大文字と小文字は区別しない。% 、| 、角括弧、二重引用符は使えない。",
+        "description": "Unique section name ignoring case. Exclude %, |, square brackets and double quotes.",
         "$ref": "#/components/schemas/text",
         "maxLength": 48,
         "pattern": "^[^%|\\[\\]\"]+$",
@@ -446,7 +446,7 @@
         ]
       },
       "section": {
-        "description": "全楽器が共有する構成表の1行。必須は name と bars。曲の先頭が第1小節。",
+        "description": "One row shared by all instruments. Requires name and bars. The first bar is 1.",
         "type": "object",
         "required": [
           "name",
@@ -455,11 +455,11 @@
         "additionalProperties": false,
         "properties": {
           "name": {
-            "description": "区間を識別する表示名。指定された日本語の名前も使える。",
+            "description": "Display name identifying the section. Preserve the user's own names in any language.",
             "$ref": "#/components/schemas/sectionName"
           },
           "bars": {
-            "description": "この区間の長さを小節数で指定。開始小節の番号や秒数は書かない。",
+            "description": "Length in bars. Omit start bar and seconds.",
             "type": "integer",
             "minimum": 1,
             "maximum": 512,
@@ -469,7 +469,7 @@
             ]
           },
           "cue": {
-            "description": "この区間で何が変わるかを英語で書く。楽器の出入り、主題の変化、強弱、次の区間へのつなぎ方を具体化する。",
+            "description": "Describe changes in English. Specify entrances, exits, thematic development, dynamics and transition to the next section.",
             "$ref": "#/components/schemas/text",
             "maxLength": 320,
             "examples": [
@@ -477,21 +477,21 @@
             ]
           },
           "harmony": {
-            "description": "この区間に限った和声やコードの進み方。全体方針を具体化する。",
+            "description": "Local harmony or chord progression that develops the overall direction.",
             "$ref": "#/components/schemas/note",
             "examples": [
               "Move toward F major and leave the final chord unresolved."
             ]
           },
           "variation_of": {
-            "description": "先に出た区間の name と表記を一致させる。主題を変奏・再提示する関係を示す。音声を複製する指定とは異なる。",
+            "description": "Match the exact name of an earlier section to request a variation or return. This does not copy audio.",
             "$ref": "#/components/schemas/sectionName",
             "examples": [
               "Intro"
             ]
           },
           "parts": {
-            "description": "arrangement だけで使う楽器名ごとの局所指示。キーは instruments の登録名と完全一致。省略した楽器は通常どおり演奏し、休止時だけ rest を明示する。全曲で全楽器を休止にはできない。",
+            "description": "Local directions for arrangement only. Match instruments names exactly. Omitted instruments play as usual. Set rest only for silence. At least one instrument must play somewhere.",
             "type": "object",
             "propertyNames": {
               "$ref": "#/components/schemas/instrumentName"
@@ -513,7 +513,7 @@
         }
       },
       "part": {
-        "description": "この区間でこの楽器に適用する指示。演奏と休止のどちらか一つを選ぶ。",
+        "description": "Choose playing or resting for this instrument in this section.",
         "oneOf": [
           {
             "type": "object",
@@ -523,7 +523,7 @@
             "additionalProperties": false,
             "properties": {
               "cue": {
-                "description": "この楽器の区間固有の奏法、音域、リズムや止め方を英語で書く。",
+                "description": "Describe local technique, register, rhythm or cutoff in English.",
                 "$ref": "#/components/schemas/note",
                 "examples": [
                   "Accent the offbeats and stop on beat three of the final bar."
@@ -539,7 +539,7 @@
             "additionalProperties": false,
             "properties": {
               "rest": {
-                "description": "この楽器を区間全体で休ませる。cue と併用しない。",
+                "description": "Rest the instrument for the entire section. Omit cue.",
                 "type": "boolean",
                 "const": true
               }
@@ -548,8 +548,8 @@
         ]
       },
       "Design": {
-        "title": "Cuelody 作曲設計 v2",
-        "description": "通常の新曲の音楽設計。スキルは音楽の説明を英語で作成する。曲名、保存先、シード、譜面条件は実行設定で指定する。ACE が作る ar と dit、確定済みの指示、ABC、打点配置は含めない。",
+        "title": "Cuelody composition design v2",
+        "description": "Musical design for a new song. Write musical instructions in English. Supply title, destination, seed and score options separately. Leave generated ar and dit, locked prompts, ABC and drum hits out of design.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -558,7 +558,7 @@
         ],
         "properties": {
           "composition_mode": {
-            "description": "指示を切り替える単位。standard は全曲、continuous は合奏の区間、arrangement は区間ごとの楽器。スキルは先に方式を決める。",
+            "description": "Choose the scope first. standard covers the song, continuous addresses sections of the ensemble and arrangement addresses each instrument per section.",
             "type": "string",
             "enum": [
               "standard",
@@ -570,7 +570,7 @@
             ]
           },
           "prompt": {
-            "description": "全曲を貫く情景、ジャンル、主な楽器、音の質感や制約を英語で一度だけ書く。standard では曲の展開も含める。見出しや局所指示を含めた ACE 入力全体にも上限がある。",
+            "description": "Describe the scene, genre, instruments, texture and constraints once in English. Include the progression for standard. ACE also limits total input including headings and local cues.",
             "$ref": "#/components/schemas/text",
             "maxLength": 4000,
             "examples": [
@@ -578,7 +578,7 @@
             ]
           },
           "duration": {
-            "description": "standard の目安の長さを秒で指定。自然終了時は実際の長さに幅がある。区間がある方式は各行の bars とテンポ、拍子から計算する。",
+            "description": "Approximate seconds for standard. Natural endings vary. Section lengths are computed from bars, tempo and meter.",
             "type": "integer",
             "minimum": 1,
             "maximum": 600,
@@ -588,7 +588,7 @@
             ]
           },
           "bpm": {
-            "description": "四分音符を1拍とした毎分の拍数。区間がある場合は省略時に prompt 内の BPM、次に120を使う。標準方式で未指定の場合は ACE に任せる。",
+            "description": "Quarter notes per minute. With sections, defaults to the BPM in prompt or 120. Otherwise ACE can choose.",
             "type": "integer",
             "minimum": 1,
             "maximum": 300,
@@ -598,7 +598,7 @@
             ]
           },
           "meter": {
-            "description": "全曲の拍子。分子は1〜99、分母は2、4、8、16のいずれか。1小節の秒数は 240 × 分子 ÷ 分母 ÷ bpm。",
+            "description": "Global meter. Numerator 1–99 and denominator 2, 4, 8 or 16. Seconds per bar = 240 × numerator ÷ denominator ÷ bpm.",
             "type": "string",
             "pattern": "^[1-9][0-9]?/(2|4|8|16)$",
             "default": "4/4",
@@ -608,7 +608,7 @@
             ]
           },
           "keyscale": {
-            "description": "全曲の調。英大文字の主音に必要なら臨時記号と長調・短調を付ける。区間を指定した場合の既定は A minor。区間の和声変化は各行の harmony に書く。",
+            "description": "Global key. Uppercase tonic, optional accidental and major or minor. Defaults to A minor for sections. Use harmony for local changes.",
             "type": "string",
             "pattern": "^[A-G][#♯b♭]?\\s*(m|min|minor|maj|major)?$",
             "examples": [
@@ -618,40 +618,40 @@
             ]
           },
           "plan": {
-            "description": "全区間で共有する音楽上の方針。必要な項目だけ指定する。各区間の具体的な動きは cue に書く。",
+            "description": "Optional shared musical direction. Put individual changes in each cue.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
               "theme": {
-                "description": "主題を聴き分ける手掛かり。音の動き、リズム、反復や応答の関係を英語で書く。",
+                "description": "Describe the recognizable contour, rhythm, repetition and response in English.",
                 "$ref": "#/components/schemas/note",
                 "examples": [
                   "Two short rising notes lead to a sustained third note. Answer with the same rhythm in descending motion."
                 ]
               },
               "harmony": {
-                "description": "全曲の和声の流れ。調の中心、緊張と解決、転調の方針を英語で書く。",
+                "description": "Describe tonal center, tension, resolution and modulation in English.",
                 "$ref": "#/components/schemas/note",
                 "examples": [
                   "Stay in D minor and briefly touch F major in the middle."
                 ]
               },
               "ending": {
-                "description": "最後のフレーズ、止め方と余韻。ループ曲では冒頭へのつなぎ方を英語で書く。",
+                "description": "Describe the final phrase, stop and decay or the transition back to the opening of a loop in English.",
                 "$ref": "#/components/schemas/note",
                 "examples": [
                   "Resolve softly over low D on the final downbeat. Let the chord decay without another attack."
                 ]
               },
               "loop": {
-                "description": "true ならループを意図し、自然終了の待機を無効にする。継ぎ目の滑らかさは別途試聴して確認する。",
+                "description": "true requests a loop and disables waiting for a natural ending. Listen to verify the seam.",
                 "type": "boolean",
                 "default": false
               }
             }
           },
           "structure": {
-            "description": "continuous と arrangement に必須。全区間を曲順に一度だけ並べる。合計1〜600秒。開始小節、開始秒、前後関係をプログラムで計算する。",
+            "description": "Required for continuous and arrangement. List sections in order once, totaling 1–600 seconds. Starts in bars and seconds and neighboring sections are computed.",
             "type": "array",
             "minItems": 1,
             "maxItems": 64,
@@ -660,7 +660,7 @@
             }
           },
           "instruments": {
-            "description": "arrangement のトラック一覧。楽器名の文字列、または共通の演奏条件を持つオブジェクト。名前を大文字小文字の違いだけで区別しない。",
+            "description": "Tracks for arrangement. Supply names or objects with shared playing instructions. Names must be unique ignoring case.",
             "type": "array",
             "minItems": 1,
             "maxItems": 32,
@@ -688,7 +688,7 @@
         },
         "oneOf": [
           {
-            "title": "曲全体に指示を出す",
+            "title": "Whole song",
             "properties": {
               "composition_mode": {
                 "const": "standard"
@@ -698,7 +698,7 @@
             }
           },
           {
-            "title": "曲の途中で指示を切り替える",
+            "title": "By section",
             "required": [
               "structure"
             ],
@@ -718,7 +718,7 @@
             }
           },
           {
-            "title": "楽器ごとに曲の途中で指示を切り替える",
+            "title": "By instrument and section",
             "required": [
               "structure",
               "instruments"
@@ -796,7 +796,7 @@
             "minLength": 1,
             "maxLength": 65,
             "pattern": "^[^<>:\"/\\\\|?*\\x00-\\x1f]*[^<>:\"/\\\\|?*\\x00-\\x1f. ]$",
-            "description": "Windows のファイル名に使える曲名。指定された日本語は保持する。予約名は不可。"
+            "description": "Use a valid Windows filename for the title. Preserve the original language and avoid reserved names."
           },
           "seed": {
             "type": "integer",
@@ -805,13 +805,13 @@
             "examples": [
               42
             ],
-            "description": "再現用シード。省略時は実行 ID から決定。0も有効。"
+            "description": "Reproducible seed, including 0. Defaults to a value derived from the run ID."
           },
           "output_dir": {
             "type": "string",
             "minLength": 1,
             "pattern": "\\S",
-            "description": "保存先の親フォルダー。絶対パスまたは workspace_dir 基準。インストール先は指定不可。"
+            "description": "Parent output folder, absolute or relative to workspace_dir. Exclude the installation folder."
           },
           "ending_mode": {
             "type": "string",
@@ -820,14 +820,14 @@
               "legacy"
             ],
             "default": "natural",
-            "description": "natural は終止と余韻を待つ。legacy は指定尺を優先。plan.loop が true なら legacy。"
+            "description": "natural waits for a cadence and decay. legacy prioritizes duration. plan.loop uses legacy."
           }
         },
         "additionalProperties": false,
         "required": [
           "design"
         ],
-        "description": "通常の作曲では design に音楽設計を入れ、実行設定をその隣に書く。"
+        "description": "Put the musical plan in design and execution settings alongside it."
       },
       "PreviewRequest": {
         "type": "object",
@@ -838,14 +838,14 @@
             "examples": [
               "C:/Music"
             ],
-            "description": "呼び出し元の既存ローカルフォルダーの絶対パス。相対パスの起点。"
+            "description": "Existing absolute local folder used to resolve relative paths."
           },
           "mode": {
             "type": "string",
             "enum": [
               "music"
             ],
-            "description": "新曲の音源と編集用の .aim を作成する。"
+            "description": "Create a song and an editable .aim project."
           },
           "options": {
             "$ref": "#/components/schemas/Options"
@@ -857,7 +857,7 @@
           "mode",
           "options"
         ],
-        "description": "構成と入力だけを検査する。ジョブもファイルも作らない。"
+        "description": "Validate structure and inputs without creating jobs or files."
       },
       "SubmitRequest": {
         "type": "object",
@@ -868,14 +868,14 @@
             "examples": [
               "C:/Music"
             ],
-            "description": "呼び出し元の既存ローカルフォルダーの絶対パス。相対パスの起点。"
+            "description": "Existing absolute local folder used to resolve relative paths."
           },
           "mode": {
             "type": "string",
             "enum": [
               "music"
             ],
-            "description": "新曲の音源と編集用の .aim を作成する。"
+            "description": "Create a song and an editable .aim project."
           },
           "options": {
             "$ref": "#/components/schemas/Options"
@@ -885,7 +885,7 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9_.:-]+$",
-            "description": "新規依頼ごとに発行する ID。同じ内容の通信再送時だけ再利用する。",
+            "description": "Unique request ID. Reuse only to retry the same payload after a transport failure.",
             "examples": [
               "de4d012a-9c72-426b-a9a0-3a4f5757e110"
             ]
@@ -898,7 +898,7 @@
           "options",
           "request_id"
         ],
-        "description": "通常の新曲を1件だけ登録する。AR と DiT はローカル ACE が提案する。"
+        "description": "Queue one song. Local ACE suggests AR and DiT prompts."
       },
       "Preview": {
         "type": "object",
@@ -906,15 +906,15 @@
           "design_ready": {
             "type": "boolean",
             "const": true,
-            "description": "構造、参照、尺と ACE 入力長の検査に合格。"
+            "description": "Structure, references, duration and ACE input lengths passed validation."
           },
           "instructions_ready": {
             "type": "boolean",
             "const": false,
-            "description": "確認だけでは ACE の提案は未作成。"
+            "description": "Preview does not generate ACE suggestions."
           },
           "composition_mode": {
-            "description": "指示を切り替える単位。standard は全曲、continuous は合奏の区間、arrangement は区間ごとの楽器。スキルは先に方式を決める。",
+            "description": "Choose the scope first. standard covers the song, continuous addresses sections of the ensemble and arrangement addresses each instrument per section.",
             "type": "string",
             "enum": [
               "standard",
@@ -927,7 +927,7 @@
           },
           "duration": {
             "type": "number",
-            "description": "音声生成前に計算した目安の秒数。"
+            "description": "Estimated duration in seconds before rendering."
           },
           "ending_mode": {
             "type": "string",
@@ -936,29 +936,29 @@
               "legacy"
             ],
             "default": "natural",
-            "description": "natural は終止と余韻を待つ。legacy は指定尺を優先。plan.loop が true なら legacy。"
+            "description": "natural waits for a cadence and decay. legacy prioritizes duration. plan.loop uses legacy."
           },
           "structure": {
             "type": "array",
-            "description": "各区間の開始位置。standard では空配列。",
+            "description": "Section starts. Empty in standard mode.",
             "items": {
               "type": "object",
               "properties": {
                 "name": {
                   "type": "string",
-                  "description": "区間名。"
+                  "description": "Section name."
                 },
                 "bars": {
                   "type": "integer",
-                  "description": "区間の小節数。"
+                  "description": "Length in bars."
                 },
                 "start_bar": {
                   "type": "integer",
-                  "description": "開始小節。1始まり。"
+                  "description": "First bar, starting at 1."
                 },
                 "start_seconds": {
                   "type": "number",
-                  "description": "音楽トークン境界に丸めた開始秒。"
+                  "description": "Start time in seconds rounded to a token boundary."
                 }
               },
               "additionalProperties": false,
@@ -972,17 +972,17 @@
           },
           "targets": {
             "type": "array",
-            "description": "休止を除いた ACE の提案対象。1件が AR と DiT の1組。",
+            "description": "One AR and DiT pair per non-resting part sent to ACE.",
             "items": {
               "type": "object",
               "properties": {
                 "instrument": {
                   "type": "string",
-                  "description": "合奏または登録した楽器名。"
+                  "description": "“合奏” or a registered instrument name."
                 },
                 "section": {
                   "type": "integer",
-                  "description": "0始まりの区間番号。"
+                  "description": "Zero-based section index."
                 }
               },
               "additionalProperties": false,
@@ -1011,28 +1011,28 @@
           "state",
           "stage"
         ],
-        "description": "受付時と追跡時の状態。完了した工程に応じて結果が追加される。",
+        "description": "Job status and results as stages finish.",
         "properties": {
           "job_id": {
             "type": "string",
-            "description": "追跡に使う受付 ID。"
+            "description": "ID for polling the job."
           },
           "run_id": {
             "type": "string",
-            "description": "結果の参照、再検査、再開に使う実行 ID。"
+            "description": "Run ID for results, rechecking or resuming."
           },
           "stage": {
             "type": "string",
-            "description": "処理中または終了した工程。"
+            "description": "Active or completed stage."
           },
           "mode": {
             "type": "string",
-            "description": "依頼の処理種別。新曲は music。"
+            "description": "Operation type. Use music for new songs."
           },
           "elapsed_seconds": {
             "type": "number",
             "minimum": 0,
-            "description": "受付または実行開始からの経過秒数。"
+            "description": "Seconds since submission or execution began."
           },
           "state": {
             "type": "string",
@@ -1044,38 +1044,38 @@
               "failed",
               "cancelled"
             ],
-            "description": "queued、running の間は追跡を継続。partial の場合は未達理由を確認する。"
+            "description": "Keep polling while queued or running. Check reasons for partial results."
           },
           "output_dir": {
             "type": "string",
-            "description": "実行結果のフォルダー。"
+            "description": "Output folder."
           },
           "design": {
             "type": "string",
-            "description": "再利用できる composition-design.json のパス。"
+            "description": "Path to the reusable composition-design.json."
           },
           "plan": {
             "type": "string",
-            "description": "ACE が提案した実使用文を含む composition-plan.json のパス。"
+            "description": "Path to composition-plan.json containing the actual ACE prompts."
           },
           "audio": {
             "type": [
               "string",
               "null"
             ],
-            "description": "生成した音源のパス。未生成なら null の場合がある。"
+            "description": "Generated audio path. May be null before generation."
           },
           "project": {
             "type": "string",
-            "description": "編集用 .aim のパス。"
+            "description": "Editable .aim path."
           },
           "report": {
             "type": "string",
-            "description": "検査レポートのパス。"
+            "description": "Analysis report path."
           },
           "error": {
             "type": "string",
-            "description": "失敗した場合の理由。"
+            "description": "Reason for failure."
           }
         }
       },
@@ -1084,7 +1084,7 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "問題の入力項目または失敗理由。"
+            "description": "Invalid field or reason for failure."
           }
         },
         "additionalProperties": false,
