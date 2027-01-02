@@ -155,7 +155,7 @@ class Languages(unittest.TestCase):
                 self.assertEqual([r["start"] for r in opts["structure"]], [0, 16])
                 self.assertIn(quiet, opts["structure"][0]["cue"])
                 self.assertEqual(opts["prompt"], prompt)
-        for prompt in ("輕柔鋼琴，第9小節間奏加入鼓", "轻柔钢琴，第9小节间奏加入鼓",
+        for prompt in ("輕柔鋼琴，第9小節間奏加入鼓", "轻柔钢琴，第9小节间奏加入鼓", "静かに始め、第9小節は力強く",
                        "静かに始め、第9小節の頭からドラムを入れる", "第9小節の最初からドラム"):
             with self.subTest(prompt=prompt):
                 opts = composition.prepare(dict(prompt=prompt, bpm=120, duration=30))
