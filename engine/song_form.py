@@ -1,4 +1,5 @@
 """ACE Music v1 Flash. Instrumental section plans and the linear subset of ABC it emits."""
+from i18n import tr
 import json
 import re
 from fractions import Fraction
@@ -13,7 +14,7 @@ QUOTED = re.compile(r'"[^"\n|]*"')
 def key_names(value):
     match = re.fullmatch(r"([A-G])([#♯b♭]?)\s*(m|min|minor|maj|major)?", str(value).strip())
     if not match:
-        raise ValueError("調は Dm、D minor、B♭ major 等で指定してください")
+        raise ValueError(tr("調は Dm、D minor、B♭ major 等で指定してください"))
     note, accidental, mode = match.groups()
     root = note + accidental.replace("♯", "#").replace("♭", "b")
     minor = mode in {"m", "min", "minor"}
@@ -22,7 +23,7 @@ def key_names(value):
 
 def one_line(s, maximum, field):
     if not isinstance(s, str) or MARKERS.search(s) or not 0 < len(s.strip()) <= maximum:
-        raise ValueError(f"{field} は1〜{maximum}文字のテキストで指定してください")
+        raise ValueError(tr("{0} は1〜{1}文字のテキストで指定してください", field, maximum))
     return " ".join(s.split())
 
 
@@ -33,11 +34,11 @@ def unit_count(bar):
     while pos < len(s):
         m = NOTE.match(s, pos)
         if not m:
-            raise ValueError("未対応のABC音符または反復記号")
+            raise ValueError(tr("未対応のABC音符または反復記号"))
         num = int(m[1] or 1)
         den = 1 if m[2] is None else int(m[2] or 2)
         if not num or not den or den > 128:
-            raise ValueError("音価を確認してください")
+            raise ValueError(tr("音価を確認してください"))
         length += Fraction(num, den)
         pos = m.end()
     return length
@@ -49,30 +50,30 @@ def has_notes(bar):
 
 def plan_rows(value):
     if not isinstance(value, list) or not 1 <= len(value) <= 64:
-        raise ValueError("structure は1〜64区間の配列です")
+        raise ValueError(tr("structure は1〜64区間の配列です"))
     rows, names = [], set()
     for i, item in enumerate(value, 1):
         if not isinstance(item, dict) or set(item) - {"name", "bars", "cue", "variation_of", "melody", "chords",
                                                       "min_drop_db", "min_rise_db"}:
-            raise ValueError(f"structure 区間{i} の項目を確認してください")
+            raise ValueError(tr("structure 区間{0} の項目を確認してください", i))
         row = item.copy()
         name = row["name"] = one_line(row.get("name"), 48, "name")
         if re.search(r'[%|\[\]"]', name) or name.casefold() in names:
-            raise ValueError(f"区間名には重複のない名前を指定してください（{name}）")
+            raise ValueError(tr("区間名には重複のない名前を指定してください（{0}）", name))
         bars = row.get("bars")
         if type(bars) is not int or not 1 <= bars <= 512:
-            raise ValueError(f"{name} の bars は1〜512の整数です")
+            raise ValueError(tr("{0} の bars は1〜512の整数です", name))
         row["cue"] = one_line(row.get("cue"), 320, "cue")
         if "variation_of" in row and row["variation_of"] not in [r["name"] for r in rows]:
-            raise ValueError(f"{name} の variation_of には前の区間名を指定してください")
+            raise ValueError(tr("{0} の variation_of には前の区間名を指定してください", name))
         levels = row.keys() & {"min_drop_db", "min_rise_db"}
         if levels:
             value = row[next(iter(levels))]
             if i == 1 or len(levels) != 1 or type(value) not in (int, float) or not 0 < value <= 120:
-                raise ValueError(f"{name} の音量差は2区間目以降で増減の一方を0超〜120 dBで指定してください")
+                raise ValueError(tr("{0} の音量差は2区間目以降で増減の一方を0超〜120 dBで指定してください", name))
         for field in ("melody", "chords"):
             if field in row and (not isinstance(row[field], list) or len(row[field]) != bars):
-                raise ValueError(f"{name} の {field} は1小節1要素で {bars} 個必要です")
+                raise ValueError(tr("{0} の {1} は1小節1要素で {2} 個必要です", name, field, bars))
         names.add(name.casefold())
         rows.append(row)
     return rows
@@ -87,16 +88,16 @@ def compile_score(rows, bpm, meter, key):
     for row in rows:
         name, n = row["name"], row["bars"]
         if "melody" not in row or "chords" not in row:
-            raise ValueError(f"{name} にも melody と chords を指定してください。自動反復は行いません")
+            raise ValueError(tr("{0} にも melody と chords を指定してください。自動反復は行いません", name))
         out.append("% " + name)
         notes, harmony = [], []
         for j, (melody, chord) in enumerate(zip(row["melody"], row["chords"]), 1):
             melody = one_line(melody, 512, "melody")
             chord = one_line(chord, 24, "chords")
             if not re.fullmatch(r"(?:[A-G][a-zA-Z0-9+#b()/.-]*|N\.C\.)", chord):
-                raise ValueError(f"{name} 第{j}小節の和音を確認してください")
+                raise ValueError(tr("{0} 第{1}小節の和音を確認してください", name, j))
             if '"' in melody or unit_count(melody) != units:
-                raise ValueError(f"{name} 第{j}小節の長さを16分音符{units}個分にしてください")
+                raise ValueError(tr("{0} 第{1}小節の長さを16分音符{2}個分にしてください", name, j, units))
             notes.append(melody)
             harmony.append(f'"{chord}"z{units}')
         for j in range(0, n, 4):
@@ -108,30 +109,30 @@ def compile_score(rows, bpm, meter, key):
 def read_score(text, strict=False, *, header_only=False):
     """Split the final ABC snapshot. Count voices separately, expanding Z<n> measure rests."""
     if not isinstance(text, str) or not text.strip() or len(text.encode("utf8")) > LIMIT or MARKERS.search(text):
-        raise ValueError("ABC本文を確認してください（UTF-8、最大64 KiB）")
+        raise ValueError(tr("ABC本文を確認してください（UTF-8、最大64 KiB）"))
     text = text.strip().lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if header_only:
         # Native scores can change meter separately for each voice after K:.
         # Retakes only need the opening clock, never a reconstruction of the bars.
         key_line = re.search(r"^K:.*$", text, re.M)
         if not key_line or "|" not in text[key_line.end():]:
-            raise ValueError("ABC は K: の後に完結した小節が必要です")
+            raise ValueError(tr("ABC は K: の後に完結した小節が必要です"))
         text = text[:key_line.end()]
     def header(tag, pattern):
         found = re.findall(rf"^{tag}:[ \t]*(.*)$", text, re.M)
         if len(found) != 1 or not (m := re.fullmatch(pattern, found[0].strip())):
-            raise ValueError(f"ABC の {tag}: ヘッダーを確認してください")
+            raise ValueError(tr("ABC の {0}: ヘッダーを確認してください", tag))
         return m[1]
     meter = header("M", r"([1-9]\d?/(?:2|4|8|16))")
     unit = header("L", r"(1/(?:1|2|4|8|16|32|64))")
     bpm = int(header("Q", r"(?:1/4\s*=\s*)?([1-9]\d{0,2})(?:\.0+)?"))
     if not 1 <= bpm <= 300:
-        raise ValueError("ABC の BPM が範囲外です")
+        raise ValueError(tr("ABC の BPM が範囲外です"))
     key = key_names(header("K", r"(.+)"))[1]
     target = Fraction(meter) / Fraction(unit)
     head, body = re.split(r"^K:.*$", text, flags=re.M)
     if any(not re.match(r"^(?:[A-Za-z]:|%)", line) for line in head.splitlines() if line.strip()):
-        raise ValueError("ABC の音符は K: の後に記載してください")
+        raise ValueError(tr("ABC の音符は K: の後に記載してください"))
     if header_only:
         return dict(bpm=bpm, meter=meter, keyscale=key)
     body = body.strip()
@@ -148,40 +149,40 @@ def read_score(text, strict=False, *, header_only=False):
         if s.startswith("V:"):
             voice = s[2:].strip().split(" ", 1)[0]
             if not re.fullmatch(r"[\w-]{1,32}", voice):
-                raise ValueError("ABCの声部名を確認してください")
+                raise ValueError(tr("ABCの声部名を確認してください"))
             continue
         if not sections:
             start("Music")
         name = sections[-1]["name"]
         bars = sections[-1]["voices"].setdefault(voice, [])
         if not s.endswith(("|", "|]")) or re.search(r"[\[\]:%]", QUOTED.sub("", s.removesuffix("]"))):
-            raise ValueError(f"{name} の小節末や反復記号を確認してください。1行ごとに | で閉じます")
+            raise ValueError(tr("{0} の小節末や反復記号を確認してください。1行ごとに | で閉じます", name))
         for bar in s.removesuffix("]").strip("|").split("|"):
             bar = re.sub(r"\s+", "", bar)
             rest = re.fullmatch(r"Z(\d{0,3})", bar)
             n = int(rest[1] or 1) if rest else 1
             total += n
             if not bar or not n or total > 8192:
-                raise ValueError("空の小節、または小節数の上限超過です")
+                raise ValueError(tr("空の小節、または小節数の上限超過です"))
             if not rest:
                 try:
                     if unit_count(bar) != target:
-                        raise ValueError("拍数の過不足")
+                        raise ValueError(tr("拍数の過不足"))
                 except ValueError as e:
                     if len(issues) < 12:
-                        issues.append(f"{name} {voice} 第{len(bars)+1}小節　{e}")
+                        issues.append(tr("{0} {1} 第{2}小節　{3}", name, voice, len(bars) + 1, e))
             bars.extend(["Z"] * n if rest else [bar])
     if not sections or len(sections) > 256 or not body.endswith(("|", "|]")):
-        raise ValueError("ABC は K: の後に完結した小節が必要です")
+        raise ValueError(tr("ABC は K: の後に完結した小節が必要です"))
     for sec in sections:
         counts = {v: len(b) for v, b in sec["voices"].items()}
         if not counts:
-            raise ValueError(f"空の区間があります　{sec['name']}")
+            raise ValueError(tr("空の区間があります　{0}", sec['name']))
         if len(set(counts.values())) > 1:
-            issues.append(f"{sec['name']} の声部間で小節数が異なります　{counts}")
+            issues.append(tr("{0} の声部間で小節数が異なります　{1}", sec['name'], counts))
         sec["bars"] = max(counts.values())
     if strict and issues:
-        raise ValueError("ABC を修正してください　" + issues[0])
+        raise ValueError(tr("ABC を修正してください　") + issues[0])
     return dict(bpm=bpm, meter=meter, keyscale=key, sections=sections, issues=issues)
 
 
@@ -197,7 +198,7 @@ def prepare(options):
     if not CONTROL.intersection(o):
         return o
     if "score_only" in o and type(o["score_only"]) is not bool:
-        raise ValueError("score_only は真偽値です")
+        raise ValueError(tr("score_only は真偽値です"))
     if "keyscale" in o:
         o["keyscale"] = key_names(o["keyscale"])[1]
     rows = plan_rows(o["structure"]) if "structure" in o else []
@@ -205,33 +206,33 @@ def prepare(options):
         o["structure"] = rows
     if any("melody" in r or "chords" in r for r in rows):
         if "score" in o or not o.get("bpm") or not o.get("keyscale"):
-            raise ValueError("区間別の音符指定には bpm と keyscale が必要です。score との併用はできません")
+            raise ValueError(tr("区間別の音符指定には bpm と keyscale が必要です。score との併用はできません"))
         o["score"] = compile_score(rows, o["bpm"], o.get("meter", "4/4"), o["keyscale"])
     if "score" in o:
         if o.get("score_only"):
-            raise ValueError("楽譜を渡すときは score_only を外してください")
+            raise ValueError(tr("楽譜を渡すときは score_only を外してください"))
         parsed = read_score(o["score"], strict=True)
         for k in ("bpm", "meter", "keyscale"):
             if o.setdefault(k, parsed[k]) != parsed[k]:
-                raise ValueError(f"ABCと指定した {k} が一致しません")
+                raise ValueError(tr("ABCと指定した {0} が一致しません", k))
         o["score"] = o["score"].strip().lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
         if rows and section_mismatch(rows, parsed["sections"]):
-            raise ValueError("ABCと構成案の区間名・順序・小節数が一致しません")
+            raise ValueError(tr("ABCと構成案の区間名・順序・小節数が一致しません"))
         for pair in repeats(parsed["sections"], rows):
             if pair["variation"] and pair["same"] == pair["compared"]:
-                raise ValueError(f"区間{pair['second']} は変奏指定ですが {pair['voice']} の有音小節が同じです")
+                raise ValueError(tr("区間{0} は変奏指定ですが {1} の有音小節が同じです", pair['second'], pair['voice']))
         rows = rows or parsed["sections"]
     if rows:
         if not o.get("bpm"):
-            raise ValueError("区間の秒数を計算するため bpm を指定してください")
+            raise ValueError(tr("区間の秒数を計算するため bpm を指定してください"))
         seconds = round(sum(r["bars"] for r in rows) * bar_ms(o.get("meter", "4/4"), o["bpm"]) / 1000, 2)
         if not 1 <= seconds <= 600 or abs(o.get("duration", seconds) - seconds) > .51:
-            raise ValueError(f"小節数とBPMから計算した長さは {seconds} 秒です。duration との整合と1〜600秒の範囲を確認してください")
+            raise ValueError(tr("小節数とBPMから計算した長さは {0} 秒です。duration との整合と1〜600秒の範囲を確認してください", seconds))
         o["duration"] = seconds
     if rows or "plan_caption" in o or o.get("score_only"):
         caption = one_line(o.get("plan_caption", o["prompt"]), 2048, "plan_caption")
         if caption.lower() in {"n/a", "none", "null"}:
-            raise ValueError("曲の説明を指定してください")
+            raise ValueError(tr("曲の説明を指定してください"))
         o["plan_caption"] = caption
     return o
 
@@ -332,45 +333,44 @@ def audit(o, trace):
         out["caption_match"] = (trace.get("caption_source") == "given" and
                                 trace.get("condition_caption") == o["plan_caption"])
         if not out["caption_match"]:
-            problems.append("指定した曲説明とACEの音源用条件が一致しないか、確認できません")
+            problems.append(tr("指定した曲説明とACEの音源用条件が一致しないか、確認できません"))
     score = trace.get("abc", "")
     if direct:
         out["score_match"] = score == o["score"] and trace.get("score_source") == "given"
         if not out["score_match"]:
-            errors.append("指定ABCとACEの楽譜が一致しないか、直接採用を確認できません")
+            errors.append(tr("指定ABCとACEの楽譜が一致しないか、直接採用を確認できません"))
     try:
         parsed = read_score(score)
     except ValueError as exc:
-        problems.append(f"ACE楽譜を解析できません　{exc}")
+        problems.append(tr("ACE楽譜を解析できません　{0}", exc))
         return out
     problems.extend(parsed["issues"])
     parts = parsed["sections"]
     for k in ("bpm", "meter", "keyscale"):
         out[k] = parsed[k]
         if k in o and o[k] != parsed[k]:
-            problems.append(f"楽譜の {k} が指定と異なります　{o[k]} → {parsed[k]}")
+            problems.append(tr("楽譜の {0} が指定と異なります　{1} → {2}", k, o[k], parsed[k]))
     out["sections"] = timeline(parts, parsed["bpm"], parsed["meter"])
     for part, section in zip(parts, out["sections"]):
         if not any(has_notes(b) or '"' in b for bars in part["voices"].values() for b in bars):
             section["all_rests"] = True
     out["score_ms"] = out["sections"][-1]["end_ms"]
     if o.get("duration") and abs(out["score_ms"]-o["duration"]*1000) > max(1000, bar_ms(out["meter"], out["bpm"])):
-        problems.append(f"指定尺 {o['duration']} 秒と楽譜 {out['score_ms']/1000:.2f} 秒の差が許容幅を超えました")
+        problems.append(tr("指定尺 {0} 秒と楽譜 {1} 秒の差が許容幅を超えました", o['duration'], f"{out['score_ms'] / 1000:.2f}"))
     if rows and section_mismatch(rows, parts):
-        errors.append("設計とACE楽譜の区間名・順序・小節数が一致しません")
+        errors.append(tr("設計とACE楽譜の区間名・順序・小節数が一致しません"))
         rows = []
     out["repeats"] = repeats(parts, rows)
     for pair in out["repeats"]:
         same, count = pair["same"], pair["compared"]
         if same == count or (count >= 4 and same >= .8*count):
-            msg = (f"区間{pair['first']}→{pair['second']} {pair['voice']} の対応する有音小節で "
-                   f"{same}/{count} の音符表記が同一です")
+            msg = (tr("区間{0}→{1} {2} の対応する有音小節で {3}/{4} の音符表記が同一です", pair['first'], pair['second'], pair['voice'], same, count))
             if pair["variation"] and same == count:
-                errors.append(msg + "。指定した変奏を確認してください")
+                errors.append(msg + tr("。指定した変奏を確認してください"))
             elif count >= 4:
-                alerts.append(msg + "。意図した反復か試聴してください")
+                alerts.append(msg + tr("。意図した反復か試聴してください"))
     if len(parts) <= 2 and out["sections"][-1]["end_ms"] >= 60000:
-        alerts.append("1分以上の楽譜で区間は2つ以下です。主題の提示、対照、回帰を確認してください")
+        alerts.append(tr("1分以上の楽譜で区間は2つ以下です。主題の提示、対照、回帰を確認してください"))
     return out
 
 
@@ -385,13 +385,13 @@ def check_audio(out, o, info):
                      and abs(ending["actual"]*1000-length)<=1)
         if not within_tail and abs(length - score_ms) > max(1000, beat_bar):
             dest = out["errors"] if "structure" in o or "score" in o else out["warnings"]
-            dest.append(f"楽譜上の長さ {score_ms} ms と音源 {length} ms の差が許容幅を超えました")
+            dest.append(tr("楽譜上の長さ {0} ms と音源 {1} ms の差が許容幅を超えました", score_ms, length))
         for part, stats in zip(out["sections"], info.get("section_stats", [])):
             part.update(stats)
             if part.get("all_rests") and stats.get("rms_dbfs", -120) > -45:
-                out["warnings"].append(f"{part['start_ms']/1000:.2f}秒付近　{part['name']} は楽譜の全声部が休符ですが音源のRMSは {stats['rms_dbfs']:.2f} dBFS です。伴奏や残響を確認してください")
+                out["warnings"].append(tr("{0}秒付近　{1} は楽譜の全声部が休符ですが音源のRMSは {2} dBFS です。伴奏や残響を確認してください", f"{part['start_ms'] / 1000:.2f}", part['name'], f"{stats['rms_dbfs']:.2f}"))
         if info.get("bpm") and abs(info["bpm"]/out["bpm"]-1) > .05:
-            out["warnings"].append(f"楽譜のBPM {out['bpm']} と推定BPM {info['bpm']} に差があります。拍の取り方で推定が変わるため、区間の時刻を試聴で確認してください")
+            out["warnings"].append(tr("楽譜のBPM {0} と推定BPM {1} に差があります。拍の取り方で推定が変わるため、区間の時刻を試聴で確認してください", out['bpm'], info['bpm']))
         plan = o.get("structure", [])
         if plan and not section_mismatch(plan, out["sections"]):
             for i, row in enumerate(plan):
@@ -401,36 +401,36 @@ def check_audio(out, o, info):
                     before, after = out["sections"][i-1:i+1]
                     if any("rms_dbfs" not in x or x["measured_ms"] < .9*(x["end_ms"]-x["start_ms"])
                            for x in (before, after)):
-                        out["errors"].append(f"{row['name']} の音量差を検証する音源が不足しています")
+                        out["errors"].append(tr("{0} の音量差を検証する音源が不足しています", row['name']))
                         continue
                     change = round(after["rms_dbfs"]-before["rms_dbfs"], 2)
                     after.update(rms_change_db=change, rms_target_db=sign*row[field])
                     if sign*change < row[field]:
-                        out["errors"].append(f"{row['name']} の前区間からのRMS変化 {change:+.2f} dB が目標 {sign*row[field]:+g} dB に届きません")
+                        out["errors"].append(tr("{0} の前区間からのRMS変化 {1} dB が目標 {2} dB に届きません", row['name'], f'{change:+.2f}', f'{sign * row[field]:+g}'))
         # A musical transition can keep its level. Flag for listening, never reject by loudness.
         for i, (a, b) in enumerate(zip(out["sections"], out["sections"][1:]), 1):
             if "rms_dbfs" not in a or "rms_dbfs" not in b:
                 continue
             if (abs(a["rms_dbfs"]-b["rms_dbfs"]) < 1 and abs(a["onsets_per_second"]-b["onsets_per_second"]) < .8
                     and abs(a["bass_pct"]-b["bass_pct"]) < 3):
-                out["warnings"].append(f"{b['start_ms']/1000:.2f}秒付近　区間{i}→{i+1}で音量・低域比・立ち上がり密度の差が小さめです")
+                out["warnings"].append(tr("{0}秒付近　区間{1}→{2}で音量・低域比・立ち上がり密度の差が小さめです", f"{b['start_ms'] / 1000:.2f}", i, i + 1))
     if not out.get("ending",{}).get("passed") and o.get("duration") and abs(length-o["duration"]*1000) > 2000:
-        out["warnings"].append(f"指定尺 {o['duration']} 秒に対して音源は {length/1000:.2f} 秒です")
+        out["warnings"].append(tr("指定尺 {0} 秒に対して音源は {1} 秒です", o['duration'], f'{length / 1000:.2f}'))
 
 
 def summary(out):
-    lines = ["## ACE の曲構成", "", f"方式 {out['mode']}　説明 {out['caption_source']}　楽譜 {out['score_source']}"]
+    lines = [tr("## ACE の曲構成"), "", tr("方式 {0}　説明 {1}　楽譜 {2}", out['mode'], out['caption_source'], out['score_source'])]
     if "caption_match" in out:
-        lines.append("曲説明の固定　" + ("一致" if out["caption_match"] else "未確認・不一致"))
+        lines.append(tr("曲説明の固定　") + (tr("一致") if out["caption_match"] else tr("未確認・不一致")))
     if "score_match" in out:
-        lines.append("直接指定したABC　" + ("一致" if out["score_match"] else "未確認・不一致"))
+        lines.append(tr("直接指定したABC　") + (tr("一致") if out["score_match"] else tr("未確認・不一致")))
     if out.get("requested"):
-        lines.append("設計　" + " → ".join(f"{r['name']} {r['bars']}小節" for r in out["requested"]))
+        lines.append(tr("設計　") + " → ".join(tr("{0} {1}小節", r['name'], r['bars']) for r in out["requested"]))
     if out.get("score_ms"):
-        lines.append(f"楽譜上の長さ　{out['score_ms']/1000:.2f} 秒")
+        lines.append(tr("楽譜上の長さ　{0} 秒", f"{out['score_ms'] / 1000:.2f}"))
     if out["sections"]:
-        lines.extend(["", "楽譜のテンポから推定した位置です。境界・音高・音色の再現は試聴で確認してください。", "",
-                      "|開始秒|楽譜の区間|小節数|RMS dBFS|低域 %|立ち上がり/秒|",
+        lines.extend(["", tr("楽譜のテンポから推定した位置です。境界・音高・音色の再現は試聴で確認してください。"), "",
+                      tr("|開始秒|楽譜の区間|小節数|RMS dBFS|低域 %|立ち上がり/秒|"),
                       "|---:|---|---:|---:|---:|---:|"])
         for s in out["sections"]:
             name = s["name"].replace("|", "／")
@@ -438,6 +438,6 @@ def summary(out):
                          f"{s.get('bass_pct','—')}|{s.get('onsets_per_second','—')}|")
     for part in out["sections"]:
         if "rms_change_db" in part:
-            lines.append(f"\n{part['name']} のRMS変化　実測 {part['rms_change_db']:+.2f} dB　目標 {part['rms_target_db']:+g} dB")
-    lines += ["", *["- 要修正　"+x for x in out["errors"]], ""]
+            lines.append(tr("\n{0} のRMS変化　実測 {1} dB　目標 {2} dB", part['name'], f"{part['rms_change_db']:+.2f}", f"{part['rms_target_db']:+g}"))
+    lines += ["", *[tr("- 要修正　")+x for x in out["errors"]], ""]
     return lines

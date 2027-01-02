@@ -1,5 +1,6 @@
 """完成した音源の検査。モデルを呼び出さず、入力を一切変更しない。"""
 from __future__ import annotations
+from i18n import tr
 
 import json
 import math
@@ -28,9 +29,9 @@ def _run(exe, args, stdout=subprocess.PIPE):
                              stderr=subprocess.PIPE, cwd=exe.parent, timeout=240,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ValueError(f"{exe.name} の実行失敗。実行パス・DLL・期限を確認。{exc}") from exc
+        raise ValueError(tr("{0} の実行失敗。実行パス・DLL・期限を確認。{1}", exe.name, exc)) from exc
     if res.returncode:
-        raise ValueError("音源のデコード失敗。破損・未完成・形式を確認。"
+        raise ValueError(tr("音源のデコード失敗。破損・未完成・形式を確認。")
                          + res.stderr.decode("utf-8", "replace").strip()[:600])
     return res.stdout
 
@@ -93,7 +94,7 @@ def _scan(pcm, rate, channels, bits, sections=None):
         if not raw.size:
             break
         if not np.isfinite(raw).all() or raw.size % channels:
-            raise ValueError("音源のサンプルに欠落または非有限値があります。")
+            raise ValueError(tr("音源のサンプルに欠落または非有限値があります。"))
         data = raw.reshape(-1, channels)
         absmax = np.max(np.abs(data), axis=1)
         peak = max(peak, float(absmax.max()))
@@ -126,18 +127,18 @@ def _scan(pcm, rate, channels, bits, sections=None):
         parts.append(np.maximum(np.diff(spectrum, axis=0, prepend=last[None, :]), 0).sum(axis=1))
         last = spectrum[-1].copy()
     if not count:
-        raise ValueError("音源が空です。")
+        raise ValueError(tr("音源が空です。"))
     if start is None:
-        raise SilentAudio("全編が無音です（ピークが −60 dBFS 未満）。")
+        raise SilentAudio(tr("全編が無音です（ピークが −60 dBFS 未満）。"))
     step = hop * 1000 / rate
     onsets, bpm, strength = _rhythm(np.concatenate(parts), step)
     length = round(count * 1000 / rate)
     edges = np.flatnonzero(np.diff(np.r_[False, np.concatenate(silences), False]))
     spans = [[round(i*step), min(length, round(j*step))] for i, j in edges.reshape(-1, 2)
              if (j-i)*step >= 500]
-    warnings = [f"{_clock(a)}〜{_clock(b)} 無音候補（−60 dBFS 未満）" for a, b in spans[:8]]
+    warnings = [tr("{0}〜{1} 無音候補（−60 dBFS 未満）", _clock(a), _clock(b)) for a, b in spans[:8]]
     if clipped:
-        warnings.append(f"{_clock(clips[0])} クリッピング候補が計 {clipped} サンプル。試聴で確認。")
+        warnings.append(tr("{0} クリッピング候補が計 {1} サンプル。試聴で確認。", _clock(clips[0]), clipped))
     rms = (energy / (count * channels)) ** .5
     result = dict(duration_ms=length, samples=count, sample_rate=rate, channels=channels,
                 leading_silence_ms=round(start * 1000 / rate),
@@ -174,9 +175,9 @@ def audio_info(path, ffmpeg, sections=None):
     path, exe = Path(path), Path(ffmpeg)
     demuxer = FORMATS.get(path.suffix.lower())
     if not path.is_absolute() or not demuxer or not path.is_file():
-        raise ValueError("存在する WAV・OGG・MP3・FLAC・M4A を絶対パスで指定してください。")
+        raise ValueError(tr("存在する WAV・OGG・MP3・FLAC・M4A を絶対パスで指定してください。"))
     if not exe.is_absolute() or not exe.is_file():
-        raise ValueError("FFmpeg の絶対パスを設定してください。")
+        raise ValueError(tr("FFmpeg の絶対パスを設定してください。"))
     probe = exe.with_name("ffprobe" + exe.suffix)
     def signature():
         stat = path.stat()
@@ -188,20 +189,20 @@ def audio_info(path, ffmpeg, sections=None):
             if header[:4] == b"RIFF":
                 claimed = int.from_bytes(header[4:8], "little") + 8
                 if claimed > before[0] or claimed < 12:
-                    raise ValueError("RIFF のサイズ不一致。WAV の書き出し完了を確認してください。")
+                    raise ValueError(tr("RIFF のサイズ不一致。WAV の書き出し完了を確認してください。"))
     time.sleep(.25)
     if before != signature():
-        raise ValueError("音源が更新中です。書き出し完了後に再試行してください。")
+        raise ValueError(tr("音源が更新中です。書き出し完了後に再試行してください。"))
     args = ["-v", "error", "-protocol_whitelist", "file", "-f", demuxer, "-i", str(path)]
     raw = _run(probe, [*args, "-select_streams", "a:0", "-show_entries",
                        "stream=sample_rate,channels,bits_per_sample,codec_name,duration", "-of", "json"])
     streams = json.loads(raw).get("streams")
     if not streams:
-        raise ValueError("音声ストリームがありません。")
+        raise ValueError(tr("音声ストリームがありません。"))
     stream = streams[0]
     rate, channels = int(stream.get("sample_rate", 0)), int(stream.get("channels", 0))
     if rate < 1000 or rate > 768000 or not 1 <= channels <= 64:
-        raise ValueError(f"サンプルレートまたはチャンネル数が不正です。{rate} Hz / {channels} ch")
+        raise ValueError(tr("サンプルレートまたはチャンネル数が不正です。{0} Hz / {1} ch", rate, channels))
     with tempfile.TemporaryFile() as pcm:
         _run(exe, ["-nostdin", "-xerror", *args, "-map", "0:a:0", "-c:a", "pcm_f32le",
                    "-f", "f32le", "pipe:1"], pcm)
@@ -209,8 +210,8 @@ def audio_info(path, ffmpeg, sections=None):
         result = _scan(pcm, rate, channels, int(stream.get("bits_per_sample", 0)), sections)
     if stream.get("duration") not in (None, "N/A") and demuxer in ("wav", "flac"):
         if abs(float(stream["duration"]) * 1000 - result["duration_ms"]) > 5:
-            raise ValueError("音源の宣言長と実デコード長が一致しません。書き出し完了を確認。")
+            raise ValueError(tr("音源の宣言長と実デコード長が一致しません。書き出し完了を確認。"))
     result.update(sha256=sha(path), codec=stream["codec_name"])
     if before != signature():
-        raise ValueError("検査中に音源が変更されました。再試行してください。")
+        raise ValueError(tr("検査中に音源が変更されました。再試行してください。"))
     return result

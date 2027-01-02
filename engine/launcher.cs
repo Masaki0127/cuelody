@@ -21,7 +21,18 @@ class Cuelody {
         string root = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "Cuelody");
         string python = Path.Combine(root,@"env\Scripts\python.exe");
         if(!File.Exists(python)) {
-            Console.Error.WriteLine("Cuelody is not installed here: "+root);
+            string tag = Environment.GetEnvironmentVariable("CUELODY_LANG");
+            int i = Array.IndexOf(args, "--lang");
+            if(i >= 0 && i+1 < args.Length) tag = args[i+1];
+            if(String.IsNullOrEmpty(tag) || tag == "auto") tag = System.Globalization.CultureInfo.CurrentUICulture.Name;
+            tag = tag.Replace('_','-').ToLowerInvariant();
+            string message = "Cuelody is not installed here: ";
+            if(tag.StartsWith("ja")) message = "Cuelody が見つかりません　";
+            if(tag.StartsWith("zh")) {
+                bool traditional = tag.Contains("hant") || tag.EndsWith("-tw") || tag.EndsWith("-hk") || tag.EndsWith("-mo");
+                message = traditional ? "此處未安裝 Cuelody　" : "此处未安装 Cuelody　";
+            }
+            Console.Error.WriteLine(message+root);
             return 1;
         }
         var p = new ProcessStartInfo(python);

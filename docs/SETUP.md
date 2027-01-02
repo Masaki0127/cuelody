@@ -1,4 +1,8 @@
+[English](SETUP.en.md) · [日本語](SETUP.md) · [简体中文](SETUP.zh-CN.md) · [繁體中文](SETUP.zh-TW.md)
+
 # 導入手順
+
+> 4言語機能は開発版の変更です。下記の安定版には含まれません。開発版を確認する場合はこの変更のある作業ツリーと隔離環境で手順2から実施してください。表示は OS の言語に従います。導入時に固定するには、例として `$env:CUELODY_LANG="ja"` を設定します。
 
 Windows の PowerShell で実行します。Windows に付属の Windows PowerShell 5.1 でも、PowerShell 7 でも使えます。管理者権限は不要です。
 

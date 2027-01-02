@@ -6,10 +6,13 @@
 !/CLAUDE.md
 !/LICENSE
 !/README.md
+!/README.*.md
 !/THIRD_PARTY.md
+!/THIRD_PARTY.*.md
 !/docs/
 /docs/*
 !/docs/SETUP.md
+!/docs/SETUP.*.md
 !/docs/images/
 !/docs/composition-if-v2/
 !/editor/

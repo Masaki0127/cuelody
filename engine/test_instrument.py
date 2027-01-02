@@ -158,7 +158,7 @@ class AddInstrumentTest(unittest.TestCase):
         self.assertEqual(mm_ace.backing_mentions("Solo flute accompanied by harp.","flute"),2)
 
     def test_invalid_requests(self):
-        for opt in [dict(name="演奏"),dict(name="合奏"),dict(name=" "),dict(seed=-1),dict(range=dict(end=3.2)),
+        for opt in [dict(name=self.m["tracks"][0]["name"]),dict(name="合奏"),dict(name=" "),dict(seed=-1),dict(range=dict(end=3.2)),
                    dict(parts={"unknown":{}}),dict(parts={"s1":dict(rest=True,cue="conflict")}),
                    dict(parts={f"s{i}":dict(rest=True) for i in (1,2,3)}),dict(range=dict(start=2),parts={"s1":{}})]:
             with self.subTest(opt=opt),self.assertRaises(ValueError):self.add(self.inst|opt)

@@ -1,3 +1,5 @@
+[English](ACE.en.md) · [日本語](ACE.md) · [简体中文](ACE.zh-CN.md) · [繁體中文](ACE.zh-TW.md)
+
 # ACE Music v1 Flash の構成
 
 [setup_ace.py](setup_ace.py) が `%LOCALAPPDATA%\Cuelody\ace` に専用の環境を作ります。既存の Python やほかの ACE の環境は変更しません。

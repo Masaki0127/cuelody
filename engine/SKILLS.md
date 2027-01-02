@@ -1,6 +1,8 @@
+[English](SKILLS.en.md) · [日本語](SKILLS.md) · [简体中文](SKILLS.zh-CN.md) · [繁體中文](SKILLS.zh-TW.md)
+
 # Cuelody のスキルヘルプ
 
-作曲と曲の編集を、Claude Code と Codex に日本語で依頼できます。同じ PC のどのフォルダーでも使えます。依頼文の曲名、ファイルの場所、実行IDは実際のものに置き換えてください。
+作曲と曲の編集を、Claude Code と Codex に日本語・英語・簡体字中国語・繁体字中国語で依頼できます。同じ PC のどのフォルダーでも使えます。依頼文の曲名、ファイルの場所、実行IDは実際のものに置き換えてください。
 
 - `$cuelody-compose`　新しい曲を作る。作った曲の一部を別テイクにする。楽器を追加する。
 - `$cuelody-edit`　既存の曲の音量、フェード、打点などを編集する。
@@ -9,13 +11,15 @@
 
 使い方だけ知りたいときは「Cuelody の使い方を教えて」のように入力します。ヘルプの表示では生成や編集は始まりません。
 
+言語は Windows の表示言語に従います。コマンド単位で変えるには、例えば `cuelody --lang ja help` を使います。
+
 PowerShell では `cuelody help` で一覧、`cuelody help cuelody-compose` で個別の使い方を表示できます。`cuelody help modes` は指示の出し方、`cuelody help files` は保存先と再開、`cuelody help all` は全文を表示します。
 
 ## cuelody-compose　新しい曲を作る
 
 ジャンルや雰囲気を伝えると、ローカルの [ACE Music](https://acemusic.ai) を使ってオリジナル曲を作ります。試聴用の WAV と、Editor で開ける編集用の `song.aim` が残ります。
 
-日本語で依頼できます。スキルが作曲リクエストの JSON に音楽の指示を英語で書きます。指定した曲名や区間名は日本語のまま使えます。
+4言語で依頼できます。スキルが作曲リクエストの JSON に音楽の指示を英語で書きます。指定した曲名や区間名はそのまま使えます。
 
 - 好みがあれば BPM、拍子、長さ、調、楽器、歌の有無、シードを指定できます。長さも構成も省略すると既定は30秒です。30秒未満では ACE Music が長い楽譜を書き、曲の途中で終わることがあります。
 - 新曲は「自然なエンディングを生成」がオンです。長さを目安に終止と余韻を待ち、必要なら終盤だけ最大2回再試行します。ループ曲ではオフにします。PowerShell では `--ending-mode legacy` で従来の指定に戻せます。
@@ -121,7 +125,7 @@ AR は演奏、DiT は音声化を指定します。「音声化のみ」では�
 
 ### リクエスト JSON の言語
 
-日本語で依頼すると、スキルが曲全体の `prompt`、主題 `plan.theme`、和声 `plan.harmony`、終止 `plan.ending`、各区間・楽器・パートの `cue` を英語で書きます。たとえば「5小節目からドラムを入れて」は `Bring in the drums on the downbeat of bar 5.` となります。指定した曲名・表示名や確定済みの文は保持します。
+どの言語で依頼しても、スキルが曲全体の `prompt`、主題 `plan.theme`、和声 `plan.harmony`、終止 `plan.ending`、各区間・楽器・パートの `cue` を英語で書きます。たとえば「5小節目からドラムを入れて」は `Bring in the drums on the downbeat of bar 5.` となります。指定した曲名・表示名や確定済みの文は保持します。
 
 ### 曲順と楽器を指定する
 

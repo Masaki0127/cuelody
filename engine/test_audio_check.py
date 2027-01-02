@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,6 +46,7 @@ class Checks(unittest.TestCase):
                 self.assertEqual(len(info["sha256"]), 64)
                 self.assertTrue(json.dumps(info, allow_nan=False))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_bad_audio(self):
         click(self.audio, silent=True)
         with self.assertRaisesRegex(ValueError, "無音"):

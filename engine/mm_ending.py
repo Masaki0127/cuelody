@@ -1,5 +1,6 @@
 """End-of-song decisions for new compositions. Never trim, pad or fade a master."""
 from __future__ import annotations
+from i18n import tr
 
 from copy import deepcopy
 from dataclasses import dataclass
@@ -48,7 +49,7 @@ def measure(pcm, rate=mm_render.SR, offset=0):
 
     x = np.asarray(pcm[-5*rate:], dtype=np.float32)
     if not len(x) or not np.isfinite(x).all():
-        raise ValueError("曲末の音声が空または不正です")
+        raise ValueError(tr("曲末の音声が空または不正です"))
     width = max(1,round(.1*rate))
     end = db(rms(x[-width:]))
     peak = db(np.max(np.abs(x[-max(1,round(.01*rate)):])))
@@ -100,7 +101,7 @@ def native_stream(m, folder, directory, trace, a, voiced=None):
     with np.load(checkpoint, allow_pickle=False) as z:
         doc = json.loads(z["metadata"].item())
         if doc["id"] != a["session"] or doc["attempt"] != state["attempt"]:
-            raise ValueError("曲末の参照元セッションが一致しません")
+            raise ValueError(tr("曲末の参照元セッションが一致しません"))
         st = doc["state"]
         if not voiced and "latent" in z:
             np.save(folder/"native.npy", z["latent"], allow_pickle=False)
@@ -158,7 +159,7 @@ def _retry(base, folder, stream, aid, round_no, run_gpu, *, extend=False):
     if not extend:
         lim["minFrames"]=max(lim["minFrames"],at+1)
     if at >= lim["maxFrames"] or at < 0 or not codes:
-        raise ValueError("終盤を生成できる範囲がありません")
+        raise ValueError(tr("終盤を生成できる範囲がありません"))
     seed = mm_plan.seed_for(req["seed"], "ending-"+str(round_no))
     lim["bonus"] = BONUSES[round_no]
     stage = folder/f"end-{aid}-{round_no}"
@@ -166,10 +167,10 @@ def _retry(base, folder, stream, aid, round_no, run_gpu, *, extend=False):
     req.update(seed=seed, ditSeed=seed, past=codes[:at], resumeAt=at, retainLatent=False)
     if at:
         if not stream.latent.is_file():
-            raise ValueError("音声化の再開履歴がありません")
+            raise ValueError(tr("音声化の再開履歴がありません"))
         latent = np.load(stream.latent, allow_pickle=False)
         if len(latent) < at:
-            raise ValueError("終盤の参照履歴が不足しています")
+            raise ValueError(tr("終盤の参照履歴が不足しています"))
         np.save(stage/"prefix.npy",latent[:at],allow_pickle=False)
         prefix = pcm[:at*STRIDE]
         prefix.tofile(stage/"prefix.f32")
@@ -180,13 +181,13 @@ def _retry(base, folder, stream, aid, round_no, run_gpu, *, extend=False):
     if extend and trace["actualFrames"]==at:
         if (trace["endReason"]!="stop" or at<lim["minFrames"] or trace["prefixTokens"]!=[at]
                 or mmake.read_codes(stage/"codes.json")!=codes):
-            raise ValueError("元の演奏の直後の終了信号を確認できません")
+            raise ValueError(tr("元の演奏の直後の終了信号を確認できません"))
         return dict(asset,retainedFrames=at,tailSeed=seed,endReason="stop")
     data, _, result = mm_continuous.read_render(stage,req,gain=stream.gain)
     if at and not np.array_equal(data[:at*STRIDE],prefix):
-        raise ValueError("再試行で前半の波形が変化しました")
+        raise ValueError(tr("再試行で前半の波形が変化しました"))
     if np.max(np.abs(data[at*STRIDE:])) >= 1:
-        raise ValueError("終盤の音量が上限を超えました")
+        raise ValueError(tr("終盤の音量が上限を超えました"))
     # Separate temp media let the selector discard a candidate without altering the parent.
     stem = f"ending-{aid}-{round_no}"
     wav, tokens = f"audio/stems/{stem}.wav", f"tokens/{stem}.json"
@@ -252,10 +253,10 @@ def _assess(m, folder, streams, path, round_no, placement_ok):
     details = []
     errors = []
     if not np.any(pcm):
-        errors.append("合奏が全編無音です")
+        errors.append(tr("合奏が全編無音です"))
     del pcm
     if not placement_ok:
-        errors.append("固定された打音の末尾が600秒を超えます")
+        errors.append(tr("固定された打音の末尾が600秒を超えます"))
     for aid, stream in streams.items():
         a = _asset(m, aid)
         reason = a.get("endReason",stream.reason)
@@ -267,13 +268,13 @@ def _assess(m, folder, streams, path, round_no, placement_ok):
                             seed=a.get("tailSeed",a["seed"]),retainedFrames=a.get("retainedFrames",0),
                             inRange=complete, **stats))
         if not complete:
-            errors.append(f"{aid} の曲末が最終区間または許容時間に収まりません")
+            errors.append(tr("{0} の曲末が最終区間または許容時間に収まりません", aid))
         if reason != "stop":
-            errors.append(f"{aid} の終了信号を確認できません（{reason}）")
+            errors.append(tr("{0} の終了信号を確認できません（{1}）", aid, reason))
         if not stats["quiet"]:
-            errors.append(f"{aid} の演奏が減衰する前に終了しました")
+            errors.append(tr("{0} の演奏が減衰する前に終了しました", aid))
     if not master["quiet"]:
-        errors.append("合奏の末尾に強い音が残っています")
+        errors.append(tr("合奏の末尾に強い音が残っています"))
     return dict(attempt=round_no+1, bonus=BONUSES[round_no], seconds=m["duration"],
                 master=master, streams=details, errors=errors, passed=not errors)
 
@@ -326,17 +327,17 @@ def finish(m,folder,mgr,streams,*,native=False):
             limits=stream.request["ending"]
             if ((stream.reason=="length" or count<limits["minFrames"]) and stream.request["nativePrefix"]
                     and stream.latent.exists() and count < limits["maxFrames"]):
-                mgr.stage("曲末の余韻と終了信号を待っています")
+                mgr.stage(tr("曲末の余韻と終了信号を待っています"))
                 try:
                     change = _retry(base,folder,stream,aid,0,play,extend=True)
                     _replace(candidate,change)
                 except (ValueError,RuntimeError,TimeoutError) as exc:
-                    failures.append(f"継続生成　{str(exc)[:250]}")
+                    failures.append(tr("継続生成　{0}", str(exc)[:250]))
     attempts = []
     best = winner = None
     retries = 0
     for i in range(len(BONUSES)):
-        mgr.stage(f"曲末の検査　候補 {i+1}/3")
+        mgr.stage(tr("曲末の検査　候補 {0}/3", i + 1))
         if i:
             # Retry from the same source every time. Keep already accepted
             # instruments byte-identical when a different instrument failed.
@@ -347,16 +348,16 @@ def finish(m,folder,mgr,streams,*,native=False):
                 retry = list(streams)
             if not retry:break
             if native and any(not streams[key].request.get("nativePrefix") for key in retry):
-                failures.append("元の演奏指示の履歴がないため終盤を再生成できません")
+                failures.append(tr("元の演奏指示の履歴がないため終盤を再生成できません"))
                 break
             retries = i
             try:
                 for aid in retry:
-                    mgr.stage(f"終盤のみ再生成　{i}/2　{aid}")
+                    mgr.stage(tr("終盤のみ再生成　{0}/2　{1}", i, aid))
                     change = _retry(base,folder,streams[aid],aid,i,play)
                     _replace(candidate,change)
             except (ValueError,RuntimeError,TimeoutError) as exc:
-                failures.append(f"再試行{i}　{str(exc)[:250]}")
+                failures.append(tr("再試行{0}　{1}", i, str(exc)[:250]))
                 attempts.append(failed_attempt(folder,retry,i,failures[-1]))
                 continue
         # Recompute timing from the original score on every try. Do not
@@ -372,7 +373,7 @@ def finish(m,folder,mgr,streams,*,native=False):
             if i==0 and not native and mm_render.trim_peak(candidate):
                 mm_render.render(candidate,folder,path)
             if i and candidate["peak"]>=1:
-                failures.append(f"再試行{i}　合奏のピークが上限を超えました")
+                failures.append(tr("再試行{0}　合奏のピークが上限を超えました", i))
                 attempts.append(failed_attempt(folder,retry,i,failures[-1]))
                 continue
         row = _assess(candidate,folder,streams,path,i,placed)
@@ -385,7 +386,7 @@ def finish(m,folder,mgr,streams,*,native=False):
                   errors=best["errors"],warnings=failures,retries=retries)
     restart = best["master"]["restartAt"]
     if restart is not None:
-        failures.append(f"{restart:.3f}秒付近　余韻の後の再発音を確認してください")
+        failures.append(tr("{0}秒付近　余韻の後の再発音を確認してください", f'{restart:.3f}'))
     winner["plan"]["endingResult"] = result
     winner["rate"] = mmake.wav_info(winning_path)["rate"]
     winner["history"].append(dict(action="ending",selected=result["selected"],streams=best["streams"],
@@ -397,21 +398,20 @@ def finish(m,folder,mgr,streams,*,native=False):
 
 
 def summary(result):
-    status = "合格" if result["passed"] else "要確認"
-    lines = ["## 自然なエンディング", "",
-             f"{status}　指定 {result['target']:.3f}秒　実際 {result['actual']:.3f}秒　"
-             f"採用候補 {result['selected']}　再試行 {result['retries']}回", "",
-             "|候補|秒|終了理由とシード|補正|末尾100ms RMS|末尾10ms ピーク|判定|",
+    status = tr("合格") if result["passed"] else tr("要確認")
+    lines = [tr("## 自然なエンディング"), "",
+             tr("{0}　指定 {1}秒　実際 {2}秒　採用候補 {3}　再試行 {4}回", status, f"{result['target']:.3f}", f"{result['actual']:.3f}", result['selected'], result['retries']), "",
+             tr("|候補|秒|終了理由とシード|補正|末尾100ms RMS|末尾10ms ピーク|判定|"),
              "|---|---:|---|---:|---:|---:|---|"]
-    labels = {"length":"上限到達","stop":"モデル終了","unknown":"未確認"}
+    labels = {"length":tr("上限到達"),"stop":tr("モデル終了"),"unknown":tr("未確認")}
     for row in result["attempts"]:
-        reason = "、".join(f"{s['asset']} {labels.get(s['endReason'],'未確認')} ({s['seed']})"
+        reason = "、".join(f"{s['asset']} {labels.get(s['endReason'],tr('未確認'))} ({s['seed']})"
                           for s in row["streams"])
         if row.get("discarded"):
-            lines.append(f"|{row['attempt']}|—|{reason or '未生成'}|{row['bonus']}|—|—|破棄　{'、'.join(row['errors'])}|")
+            lines.append(tr("|{0}|—|{1}|{2}|—|—|破棄　{3}|", row['attempt'], reason or tr('未生成'), row['bonus'], '、'.join(row['errors'])))
             continue
-        reason = reason or "配置済みの素材"
+        reason = reason or tr("配置済みの素材")
         x = row["master"]
         lines.append(f"|{row['attempt']}|{row['seconds']:.3f}|{reason}|{row['bonus']}|"
-                     f"{x['rms100']:.2f} dBFS|{x['peak10']:.2f} dBFS|{'、'.join(row['errors']) or '合格'}|")
+                     f"{x['rms100']:.2f} dBFS|{x['peak10']:.2f} dBFS|{'、'.join(row['errors']) or tr('合格')}|")
     return lines+[""]

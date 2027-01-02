@@ -1,4 +1,5 @@
 """Non-destructive CPU mixdown. Time is seconds in the model and frames in the mixer."""
+from i18n import tr
 from pathlib import Path
 import math, wave, subprocess, hashlib
 import numpy as np
@@ -22,7 +23,7 @@ def read(path,start=0,end=None):
     info=mmake.wav_info(path)
     sr=info["rate"]
     a=max(0,round(sr*start)); b=min(info["frames"],round(sr*end) if end is not None else info["frames"])
-    if a>=b: raise ValueError("素材の範囲が空です")
+    if a>=b: raise ValueError(tr("素材の範囲が空です"))
     if sr!=SR or info["channels"]>2:
         result=subprocess.run([str(FFMPEG),"-nostdin","-loglevel","error","-ss",str(a/sr),"-t",str((b-a)/sr),
                               "-protocol_whitelist","file","-f","wav","-i",str(path),"-f","f32le",
@@ -45,27 +46,27 @@ def read(path,start=0,end=None):
             x=np.frombuffer(raw,dtype="<i"+str(bits//8)).astype(np.float32)/float(1<<(bits-1))
         x=x.reshape(-1,info["channels"])
         if x.shape[1]==1:x=x.repeat(2,axis=1)
-    if not np.isfinite(x).all():raise ValueError("音声に非有限値が含まれています")
+    if not np.isfinite(x).all():raise ValueError(tr("音声に非有限値が含まれています"))
     return x
 
 def write(path,x):
     path=Path(path)
-    if path.suffix.lower()!=".wav": raise ValueError("WAVの出力先が必要です")
+    if path.suffix.lower()!=".wav": raise ValueError(tr("WAVの出力先が必要です"))
     path.parent.mkdir(parents=True,exist_ok=True)
     with replacing(path) as temp, wave.open(str(temp),"wb") as w:
         w.setnchannels(2);w.setsampwidth(3);w.setframerate(SR)
         for i in range(0,len(x),SR*2):
             block=x[i:i+SR*2]
-            if not np.isfinite(block).all():raise ValueError("ミックスの波形が不正です")
+            if not np.isfinite(block).all():raise ValueError(tr("ミックスの波形が不正です"))
             y=np.clip(np.rint(block*8388608),-8388608,8388607).astype("<i4")
             w.writeframesraw(np.ascontiguousarray(y).view("u1").reshape(-1,4)[:,:3].tobytes())
     return path.resolve()
 
 def fit(x,n):
     if len(x)==n:return x
-    if n<1 or len(x)<1:raise ValueError("長さが0のクリップです")
+    if n<1 or len(x)<1:raise ValueError(tr("長さが0のクリップです"))
     ratio=len(x)/n
-    if not .02<=ratio<=50:raise ValueError("時間伸縮率が範囲外です")
+    if not .02<=ratio<=50:raise ValueError(tr("時間伸縮率が範囲外です"))
     if abs(len(x)-n)<64 or min(len(x),n)<2400:
         # Tiny adjustments at token/beat boundaries.
         return np.column_stack([np.interp(np.linspace(0,len(x)-1,n),np.arange(len(x)),c) for c in x.T]).astype("f")
@@ -75,7 +76,7 @@ def fit(x,n):
     fx.append("atempo="+str(ratio))
     y=run_filter(x,",".join(fx))
     if len(y)<n:
-        if not len(y):raise ValueError("タイムストレッチするには素材が短すぎます")
+        if not len(y):raise ValueError(tr("タイムストレッチするには素材が短すぎます"))
         # Redistribute the sub-window remainder instead of appending silence.
         y=np.column_stack([np.interp(np.linspace(0,len(y)-1,n),np.arange(len(y)),c) for c in y.T]).astype("f")
     return y[:n]
@@ -90,7 +91,7 @@ def _curves(model,track):
     for c in model.get("automation",[]):
         if c.get("track")!=track or not c.get("points"):continue
         pairs=sorted((float(p["time"]),float(p["value"])) for p in c["points"])
-        if not all(math.isfinite(v) for row in pairs for v in row):raise ValueError("オートメーションの値を確認してください")
+        if not all(math.isfinite(v) for row in pairs for v in row):raise ValueError(tr("オートメーションの値を確認してください"))
         curves[c["param"]]=tuple(zip(*pairs))
     return curves
 def curve_value(model,track,param,t,default):
@@ -163,7 +164,7 @@ def render_track(model,folder,track):
 
 def mix(model,folder,*,exclude=()):
     mmake.check_model(model)
-    if model["duration"]>1200:raise ValueError("20分以内のプロジェクトでレンダリングしてください")
+    if model["duration"]>1200:raise ValueError(tr("20分以内のプロジェクトでレンダリングしてください"))
     x=np.zeros((frame(model["duration"]),2),np.float32)
     solo=any(t.get("solo") for t in model["tracks"])
     for track in model["tracks"]:
@@ -201,7 +202,7 @@ def master_mix(model,folder):
         x=mix(model,folder,exclude=layers)
         ref=next(a for a in model["assets"] if a["id"]==lock["master"])
         bed=read(mmake.media_path(folder,ref["wav"]))
-        if len(bed)!=len(x):raise ValueError("固定したマスターの長さが合いません")
+        if len(bed)!=len(x):raise ValueError(tr("固定したマスターの長さが合いません"))
         left,right=frame(lock["start"]),frame(lock["end"])
         x[:left]=bed[:left];x[right:]=bed[right:]
         if layers and not any(t.get("solo") for t in base["tracks"]):

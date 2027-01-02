@@ -1,5 +1,4 @@
 """Cuelody のエンジンを配置し、Claude Code と Codex に登録します。setup.py から呼ばれます。"""
-import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -13,6 +12,7 @@ import tomllib
 
 SRC = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC))  # -I leaves the script's folder out of the search path.
+from i18n import LANGUAGES, Parser, tr
 from mm_util import atomic, default_settings, dumps, install_root, read_json, sha
 
 ROOT = install_root()
@@ -50,11 +50,12 @@ def install_app():
     files = {p.name: p for p in SRC.iterdir()
              if p.suffix in (".py", ".md", ".cs", ".lock", ".json") and not p.name.startswith("test_")
              and p.name != "manager-packages.json"}
+    files.update({f"locales/{lang}.json": SRC / "locales" / f"{lang}.json" for lang in LANGUAGES if lang != "ja"})
     files.update({f"composition-if-v2/{name}": DOCS / name for name in ASSETS})
     files.update({f"skills/{name}/SKILL.md": SRC / "skills" / name / "SKILL.md" for name in SKILLS})
     missing = [str(p) for p in files.values() if not p.is_file()]
     if missing:
-        raise SystemExit("配布ファイルが足りません　" + "、".join(missing))
+        raise SystemExit(tr("配布ファイルが足りません　") + "、".join(missing))
     if SRC != app:
         for name, path in files.items():
             target = app / name
@@ -79,14 +80,14 @@ def command(known):
     exe = HOME / ".local/bin/cuelody.exe"
     source = ROOT / "app/launcher.cs"
     if exe.exists() and sha(exe) != known.get("hash"):
-        raise SystemExit(f"同じ名前の別のコマンドがあります。確認してから再実行してください　{exe}")
+        raise SystemExit(tr("同じ名前の別のコマンドがあります。確認してから再実行してください　{0}", exe))
     if exe.exists() and known.get("source") == sha(source):
         return known
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     exe.parent.mkdir(parents=True, exist_ok=True)
     fresh = exe.with_name("cuelody.new.exe")
     try:
-        subprocess.run([str(compiler), "/nologo", "/target:exe", "/optimize+", "/out:" + str(fresh), str(source)],
+        subprocess.run([str(compiler), "/nologo", "/codepage:65001", "/target:exe", "/optimize+", "/out:" + str(fresh), str(source)],
                        check=True, cwd=ROOT)
         os.replace(fresh, exe)
     finally:
@@ -103,7 +104,7 @@ def add_skills(base, known):
         path, source = base / name / "SKILL.md", ROOT / "app/skills" / name / "SKILL.md"
         new = sha(source)
         if path.exists() and sha(path) not in (known.get(str(path)), new):
-            say("変更済みのスキルをそのまま残しました。更新する場合は移動または削除して再実行してください", path)
+            say(tr("変更済みのスキルをそのまま残しました。更新する場合は移動または削除して再実行してください"), path)
             if str(path) in known:
                 result[str(path)] = known[str(path)]
             continue
@@ -120,7 +121,7 @@ def remove_skills(known):
         if not path.is_file():
             continue
         if sha(path) != expected:
-            say("変更済みのスキルをそのまま残しました", path)
+            say(tr("変更済みのスキルをそのまま残しました"), path)
             continue
         path.unlink()
         if not any(path.parent.iterdir()):
@@ -142,9 +143,9 @@ def codex(known, remove=False):
     before = path.read_bytes() if path.exists() else b""
     text, old = before.decode("utf8"), known.get("block")
     if old and (known["config"] != str(path) or old not in text):
-        raise SystemExit(f"Codex の登録が手動で変更されています。cuelody の項目を確認してください　{known['config']}")
+        raise SystemExit(tr("Codex の登録が手動で変更されています。cuelody の項目を確認してください　{0}", known['config']))
     if not old and ("cuelody" in tomllib.loads(text.lstrip("\ufeff")).get("mcp_servers", {}) or START in text):
-        raise SystemExit(f"Codex に cuelody という別の登録があります　{path}")
+        raise SystemExit(tr("Codex に cuelody という別の登録があります　{0}", path))
     block, prefix = codex_block(), known.get("prefix", "")
     if old:
         after = text.replace(old, "" if remove else block, 1)
@@ -161,7 +162,7 @@ def codex(known, remove=False):
             keep.parent.mkdir(parents=True, exist_ok=True)
             atomic(keep, before)
         if (path.read_bytes() if path.exists() else b"") != before:
-            raise SystemExit("Codex の設定が編集中です。もう一度実行してください")
+            raise SystemExit(tr("Codex の設定が編集中です。もう一度実行してください"))
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic(path, after)
     return dict(config=str(path), block=block, prefix=prefix,
@@ -173,12 +174,12 @@ def claude(known, remove=False):
     entry = read_json(CLAUDE_CONFIG).get("mcpServers", {}).get("cuelody") if CLAUDE_CONFIG.is_file() else None
     current = [entry.get("command"), *entry.get("args", [])] if entry else None
     if current and current != known.get("server"):
-        raise SystemExit("Claude Code に cuelody という別の登録があります。claude mcp get cuelody で確認してください")
+        raise SystemExit(tr("Claude Code に cuelody という別の登録があります。claude mcp get cuelody で確認してください"))
     wanted = None if remove else server()
     if current != wanted:
         exe = shutil.which("claude")
         if not exe:
-            raise SystemExit("claude コマンドが見つかりません。Claude Code の CLI を導入してから再実行してください")
+            raise SystemExit(tr("claude コマンドが見つかりません。Claude Code の CLI を導入してから再実行してください"))
         steps = [[exe, "mcp", "remove", "--scope", "user", "cuelody"]] if current else []
         if wanted:
             steps.append([exe, "mcp", "add", "--scope", "user", "--transport", "stdio", "cuelody", "--", *wanted])
@@ -195,7 +196,7 @@ def detected():
     if shutil.which("claude"):
         found.append("claude")
     elif CLAUDE.is_dir():
-        say("Claude Code の設定はありますが、claude コマンドが見つからないため登録しません")
+        say(tr("Claude Code の設定はありますが、claude コマンドが見つからないため登録しません"))
     if shutil.which("codex") or CODEX.is_dir():
         found.append("codex")
     return found
@@ -214,13 +215,13 @@ def setup(agents=None):
         state["agents"][name] = dict(mcp=register(before.get("mcp", {})),
                                      skills=add_skills(skills(), before.get("skills", {})))
         atomic(path, dumps(state, indent=2))
-        say("登録しました", AGENTS[name])
+        say(tr("登録しました"), AGENTS[name])
     if not chosen:
-        say("Claude Code と Codex には登録していません。cuelody コマンドと Editor は使えます")
+        say(tr("Claude Code と Codex には登録していません。cuelody コマンドと Editor は使えます"))
     exe = Path(state["launcher"]["path"])
-    say("コマンド", exe)
+    say(tr("コマンド"), exe)
     if str(exe.parent).lower() not in os.environ.get("PATH", "").lower().split(os.pathsep):
-        say("このフォルダーは PATH にありません。cuelody だけで呼び出すには追加してください", exe.parent)
+        say(tr("このフォルダーは PATH にありません。cuelody だけで呼び出すには追加してください"), exe.parent)
 
 
 def unregister(agents=None):
@@ -231,7 +232,7 @@ def unregister(agents=None):
         remove_skills(known["skills"])
         del state["agents"][name]
         atomic(ROOT / "registration.json", dumps(state, indent=2))
-        say("登録を外しました", AGENTS[name])
+        say(tr("登録を外しました"), AGENTS[name])
     if agents is None:
         exe = Path(state["launcher"].get("path", ""))
         if exe.is_file() and sha(exe) == state["launcher"]["hash"]:
@@ -241,13 +242,13 @@ def unregister(agents=None):
 
 def arguments():
     """setup.py reads the same options before it downloads anything."""
-    parser = argparse.ArgumentParser(description="Cuelody の基本環境を導入し、Claude Code と Codex に登録します。")
+    parser = Parser(description=tr("Cuelody の基本環境を導入し、Claude Code と Codex に登録します。"))
     parser.add_argument("--agents", nargs="+", choices=("auto", "none", *AGENTS), default=["auto"],
-                        help="登録先。auto（既定）はこの PC で見つかったもの、none は登録なし")
-    parser.add_argument("--unregister", action="store_true", help="登録を外す。曲、設定、ACE Music は残ります")
+                        help=tr("登録先。auto（既定）はこの PC で見つかったもの、none は登録なし"))
+    parser.add_argument("--unregister", action="store_true", help=tr("登録を外す。曲、設定、ACE Music は残ります"))
     args = parser.parse_args()
     if len(args.agents) > 1 and {"auto", "none"} & set(args.agents):
-        parser.error("auto と none は単独で指定してください")
+        parser.error(tr("auto と none は単独で指定してください"))
     return args
 
 

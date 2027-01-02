@@ -165,6 +165,7 @@ class Ending(unittest.TestCase):
         self.assertTrue(m["plan"]["endingResult"]["passed"])
         self.assertEqual(m["plan"]["endingResult"]["retries"],0)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_retry_keeps_pcm_codes_and_cues(self):
         m=self.generate([("length",True),("stop",False),("late",True)])
         requests=self.gpu.requests
@@ -185,6 +186,7 @@ class Ending(unittest.TestCase):
         self.assertEqual((result["selected"],result["retries"],result["passed"]),(3,2,True))
         self.assertIn("上限到達","".join(mm_ending.summary(result)))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_quiet_timeout_and_exhaustion(self):
         m=self.generate([("length",True),("length",False),RuntimeError("worker failed")])
         result=m["plan"]["endingResult"]

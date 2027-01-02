@@ -3,16 +3,28 @@ const {app,BrowserWindow,dialog,shell}=require('electron')
 const path=require('node:path')
 const fs=require('node:fs')
 const assert=require('node:assert/strict')
+const restoreLanguage=process.argv.includes('--restore-language')
+const languages=restoreLanguage||process.argv.includes('--languages')
 const aceTake=process.argv.includes('--ace-take')
 const promptPreview=process.argv.includes('--prompt-preview')
 const editedSong='Warm felt piano with a soft attack and short room reverb. Keep the low register clear.'
 const jobs=process.argv.includes('--cpu-jobs')
-const root=path.resolve(__dirname,'results',promptPreview?'prompt-preview':aceTake?'ace-take':jobs?'jobs':'aim-v2')
+const root=path.resolve(__dirname,process.env.AIM_TEST_RESULTS||'results',languages?'languages':promptPreview?'prompt-preview':aceTake?'ace-take':jobs?'jobs':'aim-v2')
 const project=process.env.AIM_TEST_PROJECT||path.join(root,'fixture.aim')
 process.env.AIM_TEST_OFFSCREEN='1'
+if(languages){
+  app.disableHardwareAcceleration()
+  delete process.env.CUELODY_LANG
+  app.getPreferredSystemLanguages=()=>['fr-CA','zh-Hant-HK','ja-JP']
+}else process.env.CUELODY_LANG='ja'
 const profile=path.join(root,'TestProfile')
 fs.mkdirSync(profile,{recursive:true})
 app.setPath('userData',profile)
+// The isolated Windows profile used for development may not have a Music folder.
+const testMusic=path.join(profile,'Music')
+fs.mkdirSync(testMusic,{recursive:true})
+app.setPath('music',testMusic)
+if(languages&&!restoreLanguage)fs.rmSync(path.join(profile,'language.json'),{force:true})
 const copy=path.join(root,'検査用.aim')
 const out=path.join(root,'編集結果.aim')
 const wav=path.join(root,'書出し.wav')
@@ -26,7 +38,7 @@ if(!restore){
 }
 let output=out,chosen=wav
 let lastOpen,lastSave
-dialog.showOpenDialog=async(_,opts)=>{lastOpen=opts;return {canceled:false,filePaths:[chosen]}}
+dialog.showOpenDialog=async(_,opts)=>{lastOpen=opts;return {canceled:!chosen,filePaths:chosen?[chosen]:[]}}
 dialog.showSaveDialog=async(_,opts)=>{lastSave=opts;return {canceled:false,filePath:output}}
 dialog.showMessageBox=async()=>({response:1})
 const opened=[]
@@ -51,7 +63,30 @@ async function until(code,limit=18000){
 const click=async selector=>js('(()=>{const el=document.querySelector('+JSON.stringify(selector)+');if(!el||el.disabled)throw Error("not found or disabled "+'+JSON.stringify(selector)+');el.click()})()')
 const press=label=>click('button[aria-label="'+label+'"]')
 const fill=async(selector,value)=>js(`(()=>{let el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+const number=async(label,value)=>{
+  const selector='input[aria-label="'+label+'"]'
+  await js(`document.querySelector('${selector}').focus()`)
+  await fill(selector,String(value))
+  // Offscreen Electron has no native focus. Num commits its draft on focusout.
+  await js(`document.querySelector('${selector}').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`)
+}
+const strategy=()=>js("document.querySelector('.scoreChoice')?.value")
+const recommended=()=>js("Array.from(document.querySelectorAll('#strategyMenu .recommendation'),el=>[el.closest('button').value,el.textContent])")
 const waitIdle=()=>until("!document.querySelector('[role=dialog]') && !!document.querySelector('.work')",45000)
+const pickerOpen="!!document.querySelector('#strategyMenu:popover-open')"
+const openPicker=async()=>{
+  // Programmatic click() alone skips the focus a real button receives on pointer down.
+  await js("document.querySelector('.scoreChoice').focus()")
+  await click('.scoreChoice')
+  await until(pickerOpen+" && document.activeElement.matches('#strategyMenu button[aria-checked=true]')")
+}
+const chooseStrategy=async kind=>{
+  await openPicker()
+  await click('#strategyMenu button[value="'+kind+'"]')
+  assert.equal(await js(pickerOpen),false)
+  assert.equal(await strategy(),kind)
+}
+const pickerKey=key=>js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:"+JSON.stringify(key)+",bubbles:true,cancelable:true}))")
 app.on('browser-window-created',(_,w)=>{
   win=w;page=w.webContents
   w.show=()=>{} // Paint the isolated profile offscreen.
@@ -82,6 +117,88 @@ async function test(){
     return
   }
   await waitIdle()
+  if(languages){
+    // Start from the OS preference, then switch without discarding a live project.
+    const locale=()=>js('document.documentElement.lang')
+    if(restoreLanguage){
+      assert.equal(await locale(),'zh-CN')
+      assert.equal(await js("document.querySelector('.languagePicker select').value"),'zh-CN')
+      await fill('.languagePicker select','auto')
+      await until("document.documentElement.lang==='zh-TW'")
+      console.log('LANGUAGE RESTORED')
+      return
+    }
+    assert.equal(await locale(),'zh-TW')
+    const original=await js("document.querySelector('.project strong').innerText")
+    const draft='楽曲をつくる / 段落 / 局部提示詞 / New song'
+    const selector='.languagePicker select'
+    for(const lang of ['ja','en','zh-CN','zh-TW','auto']){
+      await fill(selector,lang)
+      const expected=lang==='auto'?'zh-TW':lang
+      await until("document.documentElement.lang==="+JSON.stringify(expected)+" && document.querySelector('.languagePicker select').value==="+JSON.stringify(lang))
+      assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'language.json'),'utf8')).choice,lang)
+      const t=text=>expected==='ja'?text:require('../src/locales/'+expected+'.json')[text]
+      assert.equal(await js("document.querySelector('.project strong').innerText"),original)
+      await press(t('演奏から再生成'))
+      await until("!!document.querySelector('.scoreChoice')")
+      assert.equal(await strategy(),'cover')
+      assert.equal(await js("document.querySelector('.scoreChoice').textContent"),t('カバー生成'))
+      assert.equal(await js(pickerOpen),false)
+      assert.equal(await js("document.querySelector('.takeDetails')"),null)
+      if(lang==='ja')await fill('.draft',draft)
+      assert.equal(await js("document.querySelector('.draft').value"),draft)
+      if(lang==='auto')break
+      for(const width of [1020,1480]){
+        win.setSize(width,width===1020?720:960)
+        await capture(lang+'-'+width)
+        const overflow=await js("Array.from(document.querySelectorAll('header button,.toolbar,.takeDetails,.modes button,.toolbar .action,.tabs button,.params .field')).filter(b=>b.clientWidth && b.scrollWidth>b.clientWidth+2).map(b=>b.innerText)")
+        assert.deepEqual(overflow,[],lang+' '+width)
+        await openPicker()
+        assert.deepEqual(await recommended(),[['cover',t('おすすめ')]])
+        assert.equal(await js("document.querySelector('#strategyMenu [aria-checked=true] small').textContent"),t('元の楽譜で曲頭から演奏を作り直し、楽器や雰囲気を変えます。'))
+        assert.equal(await js("document.querySelectorAll('#strategyMenu [role=menuitemradio] small').length"),5)
+        assert.ok(await js("(()=>{const m=document.querySelector('#strategyMenu'),r=m.getBoundingClientRect(),b=document.querySelector('.scoreChoice').getBoundingClientRect();return r.top>=0&&r.left>=0&&r.bottom<=b.top&&Math.abs(r.right-b.right)<1&&m.scrollWidth===m.clientWidth&&m.scrollHeight===m.clientHeight})()"),lang+' '+width)
+        await capture(lang+'-methods-'+width)
+        await pickerKey('Escape')
+        assert.equal(await js(pickerOpen),false)
+        if(width===1020){
+          await chooseStrategy('cover_style')
+          assert.deepEqual(await recommended(),[['cover',t('おすすめ')]])
+          assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
+          assert.ok(await js("document.querySelector('.takeDetails').scrollWidth<=document.querySelector('.work').clientWidth"))
+          assert.equal(await js("document.querySelector('.strip.range').textContent.split('  ')[0]"),t('カバー＋スタイル参照'))
+          await chooseStrategy('cover')
+        }
+      }
+      await press(t('新規作曲  Ctrl+N'))
+      await until("!!document.querySelector('.composeTop')")
+      assert.ok(await js("document.querySelector('.modal').innerText.includes("+JSON.stringify(t('指示の出し方'))+")"))
+      await capture(lang+'-compose')
+      await fill('.modal textarea','Soft piano, at bar 9 add drums')
+      await press(t('指示を手入力'))
+      await until("document.querySelectorAll('.proposal strong').length===2")
+      const titles=[1,2].map(n=>t('合奏')+'　·　'+t('区間 {0}').replace('{0}',String(n)))
+      assert.deepEqual(await js("Array.from(document.querySelectorAll('.proposal strong'),e=>e.textContent)"),titles)
+      assert.equal(await js("document.querySelector('.proposal textarea').ariaLabel"),titles[0]+' ar')
+      await press(t('閉じる'))
+      await until("!!document.querySelector('.composeTop')")
+      await press(t('閉じる'))
+      await press(t('アレンジ編集'))
+      console.log('LANGUAGE OK',lang)
+    }
+    // Switch sections only after verifying that the same draft survived every language.
+    await click('.section:nth-child(1)')
+    const name='.sectionPanel input.name'
+    const originalName=await js("document.querySelector('.sectionPanel input.name').value")
+    await fill(name,'区間 1')
+    assert.equal(await js("document.querySelector('.sectionPanel input.name').value"),'区間 1')
+    await fill(name,'区間 12 · Coda')
+    assert.ok(await js("document.querySelector('.section').textContent.includes('区間 12 · Coda')"))
+    await fill(name,originalName)
+    await fill(selector,'zh-CN')
+    await until("document.documentElement.lang==='zh-CN'")
+    return
+  }
   if(promptPreview){
     // Edit the in-memory copy only, then restore it without generating or saving audio.
     const song=await js("document.querySelector('.globalPrompt .words').textContent")
@@ -139,33 +256,54 @@ async function test(){
     }
     const source='textarea[aria-label="元プロンプト"]'
     const original=await js("document.querySelector('.draft').value")
-    for(const [mode,brief,take] of [
-      ['演奏から再生成','軽快なピアノの独奏。明るく歯切れのよいスタッカート。','B'],
-      ['音声化のみ','ピアノの響きを柔らかく。短い残響を加える。','C']
-    ]){
+    const instrument='軽快なピアノの独奏。明るく歯切れのよいスタッカート。'
+    const selected=await js("Array.from(document.querySelectorAll('.limits input'),el=>el.value)")
+    const trials=[['cover',instrument,'B'],['dit','ピアノの響きを柔らかく。短い残響を加える。','C'],
+      ['cover_style',instrument,'D']]
+    if(process.argv.includes('--all-methods'))trials.push(['style',instrument,'E'],['score',instrument,'F'],['free',instrument,'G'])
+    for(const [kind,brief,take] of trials){
+      const mode=kind==='dit'?'音声化のみ':'演奏から再生成'
       await press(mode)
       if(duration>=16){
         const bounds=await js("Array.from(document.querySelectorAll('.limits input'),el=>el.valueAsNumber)")
         assert.deepEqual(bounds,[middle-4,middle+4].map(t=>Number(t.toFixed(3))))
         console.log('LIVE RANGE',...bounds)
       }
-      if(take==='B'){
-        assert.equal(await js("document.querySelector('.scoreChoice input')?.checked"),true)
-        assert.ok(await js("document.getElementById('scoreHint').textContent.includes('曲の頭')"))
-      }else assert.equal(await js("document.querySelector('.scoreChoice')"),null)
+      if(kind==='dit')assert.equal(await strategy(),undefined)
+      else{
+        if(take!=='B')await chooseStrategy(kind)
+        assert.equal(await strategy(),kind)
+        if(kind==='cover_style'){
+          chosen=process.env.AIM_TEST_STYLE||copy
+          await press('スタイル参照のファイルを選択')
+          await until("!!document.querySelector('.refName') || !!document.querySelector('.modal pre')")
+          assert.equal(await js("document.querySelector('.refName')?.textContent"),path.basename(chosen))
+          await number('参照の開始位置',2)
+        }
+      }
       await fill(source,brief)
+      await number('生成シード',3301)
       await capture('brief-'+take)
+      const started=Date.now()
       await press('ACE Music v1 Flash で実行')
       await until(`!!document.querySelector('[aria-label="テイク ${take} を採用"]') || !!document.querySelector('.modal pre')`,600000)
       assert.equal(await js("document.querySelector('.modal pre')?.innerText"),undefined)
       await waitIdle()
       assert.equal(await js("document.querySelector('.draft').value"),brief)
-      console.log('LIVE TAKE',take,mode)
+      console.log('LIVE TAKE',take,kind,(Date.now()-started)/1000)
     }
     output=path.join(root,'ACE確認.aim')
     await press('別名で保存  Ctrl+Shift+S')
     await waitIdle()
     assert.ok(fs.existsSync(output))
+    chosen=output
+    await press('開く  Ctrl+O')
+    await waitIdle()
+    await until("!!document.querySelector('[aria-label=\"テイク D を採用\"]')")
+    assert.ok(await js("document.querySelector('.takes').textContent.includes('カバー＋スタイル参照')"))
+    require('node:child_process').execFileSync(path.join(process.env.LOCALAPPDATA,'Cuelody/env/Scripts/python.exe'),
+      ['-B','-X','utf8',path.join(__dirname,'fixture/verify_takes.py'),copy,output,process.env.AIM_TEST_STYLE||copy,
+        ...selected,...trials.map(t=>t[0])],{windowsHide:true,stdio:'inherit'})
     await press('テイク B を採用')
     assert.ok(await js("document.querySelector('.draft').value.includes('スタッカート')"))
     await press('テイク A を採用')
@@ -182,17 +320,49 @@ async function test(){
     }
     await click('.section:nth-child(2)')
     await press('演奏から再生成')
-    const score=()=>js("document.querySelector('.scoreChoice input')?.checked")
-    assert.equal(await score(),true)
-    await click('.scoreChoice input')
+    assert.equal(await strategy(),'cover')
+    await openPicker()
+    await pickerKey('ArrowDown')
+    assert.equal(await js('document.activeElement.value'),'cover_style')
+    await pickerKey('End')
+    assert.equal(await js('document.activeElement.value'),'style')
+    await pickerKey('Escape')
+    assert.equal(await strategy(),'cover')
+    assert.equal(await js("document.activeElement.matches('.scoreChoice')"),true)
+    await chooseStrategy('free')
     await press('音声化のみ')
-    assert.equal(await score(),undefined)
+    assert.equal(await strategy(),undefined)
     await press('演奏から再生成')
-    assert.equal(await score(),false)
+    assert.equal(await strategy(),'free')
     await press('ACE Music v1 Flash で実行')
-    await cancel('ar')
-    await click('.scoreChoice input')
-    assert.equal(await score(),true)
+    await cancel('ar free')
+    await chooseStrategy('cover_style')
+    assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
+    chosen=null
+    await press('スタイル参照のファイルを選択')
+    await waitIdle()
+    assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
+    chosen=copy
+    await press('スタイル参照のファイルを選択')
+    await until("!!document.querySelector('.refName')")
+    assert.equal(await js("document.querySelector('.refName').textContent"),path.basename(copy))
+    await number('参照の開始位置',42)
+    await until("document.querySelector('[aria-label=参照の長さ]').valueAsNumber===1.2")
+    await number('参照の開始位置',2)
+    await number('参照の長さ',3)
+    await capture('style-reference')
+    for(const kind of ['cover_style','style','score','cover']){
+      await chooseStrategy(kind)
+      assert.equal(await strategy(),kind)
+      assert.equal(await js("document.querySelector('.strip.range').textContent.split('  ')[0]"),await js("document.querySelector('.scoreChoice').textContent"))
+      assert.equal(await js(pickerOpen),false)
+      await press('ACE Music v1 Flash で実行')
+      await cancel('ar '+kind)
+    }
+    await chooseStrategy('style')
+    await press('スタイル参照を解除')
+    assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
+    await chooseStrategy('cover')
     await click('.globalPrompt .words')
     await fill('.songText',editedSong)
     const locals=()=>js("Array.from(document.querySelectorAll('.prompts .words'),el=>el.textContent)")
@@ -558,8 +728,14 @@ async function test(){
   assert.deepEqual(await localText(),['局所指定なし'])
   assert.equal(await js("document.querySelectorAll('.wave').length"),1)
   await press('演奏から再生成')
-  assert.ok(await js("document.querySelector('.scoreChoice input').disabled"))
+  assert.equal(await strategy(),'free')
+  await openPicker()
+  assert.deepEqual(await recommended(),[['free','おすすめ']])
+  assert.deepEqual(await js("Array.from(document.querySelectorAll('#strategyMenu button:disabled'),el=>el.value)"),['cover','cover_style','score'])
   assert.ok(await js("document.getElementById('scoreHint').innerText.includes('楽譜')"))
+  await pickerKey('ArrowUp')
+  assert.equal(await js('document.activeElement.value'),'style')
+  await pickerKey('Escape')
   assert.ok(await js("document.querySelector('.toolbar .action').disabled"))
   await click('.globalPrompt .words')
   await fill('.songText',editedSong)

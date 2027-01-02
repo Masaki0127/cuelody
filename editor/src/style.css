@@ -56,6 +56,13 @@ input[type=number]::-webkit-inner-spin-button{appearance:none}
 header{height:44px;flex:none;background:#131820;-webkit-app-region:drag;padding:0 151px 0 15px;gap:2px;border-bottom:1px solid var(--edge)}
 header button{-webkit-app-region:no-drag;font-size:12.5px}
 header .brand{font-weight:650;letter-spacing:-.5px;font-size:16px;gap:9px;margin-right:10px}
+html:lang(zh-CN){font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+html:lang(zh-TW){font-family:"Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif}
+.languagePicker{position:relative;display:flex;align-items:center;gap:5px;flex:none;height:29px;padding:0 7px;color:var(--dim);font-size:12px;border-radius:5px;-webkit-app-region:no-drag}
+.languagePicker svg:last-of-type{width:12px}
+.languagePicker:hover,.languagePicker:focus-within{background:var(--hover);color:var(--light)}
+.languagePicker:focus-within{outline:1px solid var(--sea)}
+.languagePicker select{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
 header .chev{padding:0 2px;margin-left:-4px}
 header .chev svg{width:12px}
 header .project{flex:1;margin:0 clamp(5px,2vw,52px);font-size:13px}
@@ -207,14 +214,45 @@ background:color-mix(in srgb,var(--tone) 16%,#141a22);color:color-mix(in srgb,va
 .matrix .field>span:first-child{display:block;margin-bottom:4px}
 .matrix b{line-height:30px}
 .endingChoice{display:flex;align-items:center;gap:8px;cursor:pointer;flex-wrap:wrap}
-.endingChoice input[type=checkbox],.scoreChoice input{width:16px;height:16px;accent-color:var(--sea);cursor:pointer}
+.endingChoice input[type=checkbox]{width:16px;height:16px;accent-color:var(--sea);cursor:pointer}
 .endingChoice small{color:var(--dim)}
-.inside:has(.scoreChoice){gap:6px;padding-block:9px}
-.inside:has(.scoreChoice) .sourcePrompt .draft{height:62px;min-height:54px}
-.scoreChoice,.scoreChoice label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.scoreChoice label{cursor:pointer;white-space:nowrap}
-.scoreChoice label:has(:disabled),.scoreChoice input:disabled{cursor:default;color:var(--dim)}
-.scoreChoice #scoreHint{flex:1 1 175px}
+.scoreChoice{anchor-name:--strategy;min-width:142px;justify-content:space-between;gap:9px;color:#a8eedf;background:#111720;border-color:#386158;font-size:12.5px}
+.scoreChoice:has(+ :popover-open){border-color:var(--sea);background:#162c2d}
+.scoreChoice:has(+ :popover-open) svg{transform:rotate(180deg)}
+#strategyMenu{
+  position:fixed;position-anchor:--strategy;position-area:top span-left;inset:auto;justify-self:end;align-self:end;
+  width:442px;max-height:calc(100% - 16px);margin:0 0 7px;padding:6px;overflow-y:auto;
+  background:#1b232e;color:var(--light);border:1px solid #405264;border-radius:10px;box-shadow:0 10px 35px #0008
+}
+.strategyHeading{justify-content:space-between;padding:4px 11px 9px;border-bottom:1px solid var(--edge);margin-bottom:4px}
+#scoreHint{padding:4px 11px 7px;color:#efc693;font-size:12px}
+#strategyMenu button{display:flex;width:100%;height:auto;justify-content:flex-start;gap:12px;padding:8px 11px;white-space:normal;text-align:left;line-height:1.4}
+#strategyMenu button>span{flex:1}
+#strategyMenu button>svg{color:#9bb5ce;width:18px;height:18px}
+#strategyMenu small{display:block;font-size:12px;margin-top:2px}
+#strategyMenu button[aria-checked=true]{background:#203f40;color:#95f4dc}
+#strategyMenu [aria-checked=true]>svg{color:var(--sea)}
+#strategyMenu .recommendation{display:inline-flex;align-items:center;gap:4px;padding:0 7px;line-height:16px;white-space:nowrap;border:1px solid #e4ae555e;border-radius:10px;background:#48391e;color:#ffda88;font-size:11px;font-weight:600}
+#strategyMenu .recommendation svg{width:11px;height:11px;fill:currentColor}
+#strategyMenu [aria-checked=true] small{color:#bad9d5}
+#strategyMenu button:disabled{opacity:.58}
+#strategyMenu button:focus-visible{outline-offset:-1px}
+.takeDetails{flex:none;justify-content:flex-end;padding:5px 15px;font-size:12px;color:#b6c8d9;background:#161e28;border-bottom:1px solid var(--edge)}
+.takeDetails small{color:#93abc3}
+.styleReference{gap:10px}
+.styleReference button,.styleReference .num,.styleReference select{height:26px}
+.styleReference .field{flex:none;gap:6px}
+.styleReference .num{width:83px}
+.styleReference .refName,.styleReference select{max-width:175px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.styleReference .refName{color:var(--sea)}
+.work:has(.takeDetails) .inside:has(.sourcePrompt){gap:6px;padding-block:9px}
+.work:has(.takeDetails) .sourcePrompt .draft{height:62px;min-height:54px}
+@media(max-width:1150px){
+  .toolbar:has(.scoreChoice){gap:7px;padding-inline:10px}
+  .toolbar:has(.scoreChoice) .modes button{padding-inline:7px}
+  .toolbar:has(.scoreChoice) .action{min-width:96px}
+  .takeDetails{padding-inline:10px}
+}
 details{color:var(--dim);font-size:12px}
 details summary{cursor:pointer}
 details summary:hover{color:var(--sea)}
@@ -306,6 +344,11 @@ footer .footerHint{flex-shrink:2}
   .sectionPanel .panelTitle{gap:0}
 }
 @media(max-width:1150px){
+  header .project{margin-inline:3px}
+  header button{padding-inline:6px}
+  header .outline{margin-inline:1px}
+  header .sep{margin-inline:2px}
+  header .languagePicker{padding-inline:4px}
   .volume,.limits small,.transport .key,header .brand:not(svg){font-size:0;gap:0}
   .volume,.transport .key{display:none}header .brand{margin-right:3px}
   .params{grid-template-columns:1.4fr 1fr}.inside .actions button,.tabs button{padding-inline:5px}

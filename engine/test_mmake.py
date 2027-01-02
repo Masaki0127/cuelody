@@ -45,6 +45,7 @@ class ProjectTest(unittest.TestCase):
                  condition=dict(keyscale="D minor",duration_seconds=48.))
         return self.q|dict(method="ar",keep_score=True,start=.813,history=.2)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_score_state_fixture(self):
         self.fill()
         data=mm.read_json(Path(__file__).resolve().parents[1]/"editor/test/fixture/score-state.json")
@@ -81,6 +82,7 @@ class ProjectTest(unittest.TestCase):
         self.m["assets"][0]["condition"]=no|dict(keyscale="A minor")
         self.assertEqual(takes.prepare(self.m,self.folder,q)["key"],"A minor")
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_keep_score_legacy_opt_out_and_errors(self):
         import project_client
         self.scored()
@@ -103,6 +105,7 @@ class ProjectTest(unittest.TestCase):
         self.m["assets"][0].pop("score")
         with self.assertRaisesRegex(ValueError,"楽譜"):takes.prepare(self.m,self.folder,q|dict(keep_score=True))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_cover_uses_style_slot_and_no_original_performance(self):
         q=self.scored()
         req=takes.prepare(self.m,self.folder,q,include_following=True)
@@ -141,6 +144,7 @@ class ProjectTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"スタイル"):
                     mm_ace.text_ids(ar|dict(styleCodes=invalid),ar["ar"],tok)
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_cover_retains_only_the_selected_music_and_original_dit_context(self):
         self.scored()
         q={k:v for k,v in self.q.items() if k not in ("folder","model")}
@@ -171,6 +175,106 @@ class ProjectTest(unittest.TestCase):
         self.assertTrue(report["unchangedOutside"])
         self.assertEqual(report["wavHash"],mm.sha(dest))
         self.assertEqual(mm.sha(self.dst),original_hash)
+
+    def test_editor_cover_switches_and_contrast_use_the_song_clock(self):
+        q=self.scored()|dict(strategy="cover",start=.8,alpha=.65)
+        first=self.m["prompts"][0]
+        self.m["prompts"]=[dict(first,end=1.2),dict(first,id="next",start=1.2,ar="strings",dit="soft")]
+        req=takes.prepare(self.m,self.folder,q,include_following=True)
+        ar=takes.cover_request(req)
+        self.assertEqual((ar["length"],ar["duration"],ar["planDuration"],ar["key"]),(40,1.6,48,"D minor"))
+        self.assertEqual(ar["schedule"],[dict(index=0,ar=q["ar"]),dict(index=30,ar="strings")])
+        self.assertEqual(ar["weights"],[0.]*20+[.65]*20)
+        self.assertEqual((ar["past"],ar["previous"]),([],first["ar"]))
+        self.assertFalse({"arContext","styleCodes","following","ditSchedule"} & ar.keys())
+        self.assertEqual(req["schedule"][1]["index"],10)
+        self.assertEqual(takes.cover_codes(req,list(range(50,90))),list(range(10,20))+list(range(70,90)))
+        with self.assertRaises(ValueError):takes.cover_request(req|dict(start=600))
+        beginning=takes.prepare(self.m,self.folder,q|dict(start=0))
+        self.assertEqual(takes.cover_codes(beginning,list(range(40))),list(range(40)))
+
+    def test_editor_style_source_reads_only_active_passages_without_splicing_a_gap(self):
+        self.scored()
+        c=self.m["clips"][0]
+        self.m["clips"]=[takes.trim(c,0,.4),takes.trim(c,.4,.8),dict(takes.trim(c,.8,1.2),mute=True),
+                         takes.trim(c,1.2,2),dict(takes.trim(c,0,2),active=False)]
+        mm.save(self.m,self.folder,self.dst)
+        source_hash=mm.sha(self.dst)
+        def passages(path,sub):
+            return bridge.execute(dict(op="style_source",path=str(path),folder=str(self.root/sub)))["passages"]
+        parts=passages(self.dst,"ref")
+        self.assertEqual([(p["start"],p["codes"]) for p in parts],[(0,list(range(20))),(1.2,list(range(30,50)))])
+        self.assertEqual(mm.sha(self.dst),source_hash)
+        f=self.root/"ref.json"
+        mm.write_json(f,dict(rate=25,codes=[7,8,9]))
+        self.assertEqual(passages(f,"json"),[dict(name="",start=0,codes=[7,8,9])])
+        for bad in (dict(rate=50,codes=[7]),dict(rate=25,codes=[32768]),dict(rate=25,codes=[])):
+            mm.write_json(f,bad)
+            with self.assertRaises(ValueError):passages(f,"json")
+        with self.assertRaises(ValueError):passages(self.raw,"wav")
+
+    def test_editor_strategy_rejects_invalid_combinations_before_inference(self):
+        self.scored()
+        q=self.q|dict(method="ar")
+        ref=dict(start=0,codes=[42])
+        for opts in (dict(strategy=None),dict(strategy="unknown"),dict(strategy="cover",method="dit"),
+                     dict(strategy="score",keep_score=False),dict(strategy="free",keep_score=True),
+                     dict(strategy="cover",style=ref),dict(strategy="style"),dict(strategy="cover_style"),
+                     dict(style=ref),dict(strategy="style",style=None)):
+            with self.subTest(opts=opts),self.assertRaises(ValueError):
+                takes.prepare(self.m,self.folder,q|opts)
+        for bad in (dict(start=-1),dict(start=True),dict(codes=[]),dict(codes=[0]*501),
+                    dict(codes=[False]),dict(codes=[32768]),dict(codes=[-1])):
+            with self.assertRaises(ValueError):takes.prepare(self.m,self.folder,q|dict(strategy="cover_style",style=ref|bad))
+        self.m["assets"][0].pop("score")
+        for kind in ("cover","score","cover_style"):
+            with self.assertRaises(ValueError):
+                takes.prepare(self.m,self.folder,q|dict(strategy=kind)|({"style":ref} if kind=="cover_style" else {}))
+        self.assertFalse(takes.prepare(self.m,self.folder,q|dict(strategy="style",style=ref))["score"])
+
+    def test_editor_strategies_round_trip_with_private_style_and_exact_outside_audio(self):
+        self.scored()
+        original=render.read(self.raw)
+        ref=dict(start=2,codes=[304]*500)
+        for kind in ("cover","cover_style","style","free","score"):
+            cover=kind in ("cover","cover_style")
+            styled=kind in ("cover_style","style")
+            scored=cover or kind=="score"
+            q=self.q|dict(method="ar",strategy=kind,start=.8,history=.2)
+            if styled:q["style"]=ref
+            def worker(phase,stage,*args):
+                req=mm.read_json(stage/"request.json")
+                self.assertEqual(bool(req["score"]),scored)
+                if phase=="ar":
+                    self.assertEqual(req.get("styleCodes"),ref["codes"] if styled else None)
+                    self.assertEqual(req["length"],40 if cover else 20)
+                    self.assertEqual(req.get("arContext"),list(range(10)) if kind=="score" else None)
+                    self.assertEqual(req["past"],[] if cover else list(range(10,20)))
+                    mm.write_json(stage/"codes.json",dict(rate=25,codes=([71]*20 if cover else req["past"])+[73]*20))
+                    return
+                self.assertNotIn("styleCodes",req)
+                self.assertEqual(req["following"],list(range(40,50)))
+                self.assertEqual(mm.read_codes(stage/"codes.json"),list(range(10,20))+[73]*20)
+                np.full((30*1920,2),.02,dtype="<f4").tofile(stage/"render.f32")
+                mm.write_json(stage/"result.json",dict(ditSchedule=req["ditSchedule"],condition=dict(keyscale=req["key"])))
+            with self.subTest(kind=kind),patch.object(bridge,"exclusive",return_value=nullcontext()),patch.object(bridge,"worker",worker):
+                m=bridge.execute(q|dict(op="regenerate"),lambda s:None)["model"]
+                mm.save(m,self.folder,self.root/(kind+".aim"))
+                reopened=mm.open_project(self.root/(kind+".aim"),self.root/kind)
+                event=reopened["history"][-1]
+                self.assertEqual((event["strategy"],event["keepScore"],event.get("arGenerated")),(kind,scored,40 if cover else None))
+                self.assertEqual(event.get("styleTokens"),500 if styled else None)
+                self.assertEqual(event.get("styleStart"),2 if styled else None)
+                self.assertEqual("styleHash" in event,styled)
+                self.assertNotIn("styleCodes",str(reopened))
+                master=render.read(self.root/kind/m["master"])
+                self.assertTrue(np.array_equal(original[:38400],master[:38400]))
+                self.assertTrue(np.array_equal(original[76800:],master[76800:]))
+                self.assertFalse(np.array_equal(original[38400:76800],master[38400:76800]))
+                if cover:
+                    again=takes.prepare(reopened,self.root/kind,q)
+                    self.assertEqual((again["score"],again["planDuration"]),(self.m["assets"][0]["score"],48))
+                shutil.copyfile(self.raw,self.folder/self.m["master"])
 
     def test_following_only_contiguous_and_committed(self):
         self.fill()
@@ -253,6 +357,7 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(req["arContext"]+req["past"],list(range(20))+[73]*10)
         self.assertEqual((req["score"],req["planDuration"],req["key"]),(a["score"],48,"D minor"))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_version_and_locks(self):
         self.fill()
         mm.save(self.m,self.folder,self.dst)
@@ -296,6 +401,23 @@ class ProjectTest(unittest.TestCase):
         takes._partition(self.m,"prompts","main",0,2,"group","A",("Ar","Dit"))
         self.assertEqual(self.m["prompts"][1]["draftDit"],"Hand fixed")
         self.assertNotIn("draftAr",self.m["prompts"][0])
+
+    def test_imported_and_unmarked_take_inputs_are_language_independent(self):
+        take=dict(track="main",seed=3,rows=[dict(start=.2,end=1.2,source="gentle chords",ar=None,dit=None)])
+        inputs=[]
+        def run(folder):
+            queries=mm.read_json(folder/"request.json")["queries"]
+            inputs.append([(q["input"],q["seed"]) for q in queries])
+            mm.write_json(folder/"answers.json",["ar","dit"])
+        for lang in ("ja","en","zh-CN","zh-TW"):
+            with patch.dict("os.environ",CUELODY_LANG=lang):
+                model=mm.import_wav(self.raw,self.root/lang)
+                mm_plan.resolve_take(model,take,run)
+                model["sections"]=[]
+                mm_plan.resolve_take(model,take,run)
+        self.assertIn("Section: 全曲",inputs[0][0][0])
+        self.assertIn("Section: 選択範囲",inputs[1][0][0])
+        self.assertEqual(inputs,inputs[:2]*4)
 
     def test_take_planning_batches_only_needed_roles(self):
         m=self.m

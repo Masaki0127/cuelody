@@ -9,6 +9,7 @@ import time
 import traceback
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from i18n import language, tr
 sys.stderr.reconfigure(encoding="utf-8",errors="replace")
 sys.stdout.reconfigure(encoding="utf-8",errors="replace")
 from common import (APP, ROOT, STATE, alive, check_cancel, clean_env, config, connection, dumps, identity,
@@ -23,9 +24,9 @@ def vram():
         try:
             c={i:pdh.AddCounter(q,pdh.MakeCounterPath((None,name,i,None,0,"Dedicated Usage"))) for i in items}
             pdh.CollectQueryData(q)
-            return {i:pdh.GetFormattedCounterValue(v,pdh.PDH_FMT_LARGE)[1] for i,v in c.items()} or "取得不可"
+            return {i:pdh.GetFormattedCounterValue(v,pdh.PDH_FMT_LARGE)[1] for i,v in c.items()} or tr("取得不可")
         finally: pdh.CloseQuery(q)
-    except Exception: return "取得不可"
+    except Exception: return tr("取得不可")
 
 def watch(pipe,messages):
     with pipe:
@@ -33,7 +34,7 @@ def watch(pipe,messages):
             try:
                 item=json.loads(line)
                 if isinstance(item,dict): messages.put(item)
-            except Exception: print("ワーカーから形式外の行を受信",flush=True)
+            except Exception: print(tr("ワーカーから形式外の行を受信"),flush=True)
     messages.put(None)
 
 class Manager:
@@ -64,18 +65,18 @@ class Manager:
         while True:
             check_cancel(self.j)
             if time.monotonic()>=end:
-                raise TimeoutError(f"ACE の{'起動' if event=='ready' else '推論'}期限 {timeout} 秒を超過")
+                raise TimeoutError(tr("ACE の{0}期限 {1} 秒を超過", tr('起動') if event == 'ready' else tr('推論'), timeout))
             try: item=self.q.get(timeout=delay)
             except queue.Empty:
                 delay=min(1.5,delay*1.4)
                 continue
             if item is None:
-                raise RuntimeError("ACE が途中で終了しました。logs/ace.log を確認")
+                raise RuntimeError(tr("ACE が途中で終了しました。logs/ace.log を確認"))
             if item.get("event")==event: return item
             if item.get("event")=="error":
-                raise RuntimeError(str(item.get("error","モデルエラー"))[:2000])
+                raise RuntimeError(str(item.get("error",tr("モデルエラー")))[:2000])
             if item.get("event")=="progress":
-                self.stage("ace "+str(item.get("stage","準備中")))
+                self.stage("ace "+str(item.get("stage",tr("準備中"))))
                 self.ready.update({k:v for k,v in item.items() if k not in {"event","prompt"}})
                 self.sync()
     def send(self,payload):
@@ -86,7 +87,7 @@ class Manager:
         p=self.proc
         t=time.monotonic()
         self.phase="stopping"
-        self.event("解放開始",reason=reason,owner=self.ready.get("owner","managed"))
+        self.event(tr("解放開始"),reason=reason,owner=self.ready.get("owner","managed"))
         if p.poll() is None:
             try: self.send({"op":"cancel" if cancel else "stop"})
             except OSError: pass
@@ -96,34 +97,34 @@ class Manager:
             except subprocess.TimeoutExpired:
                 self.phase="release_pending"
                 self.sync()
-                raise RuntimeError("終了を確認できません。所有者確認まで解放を保留します")
+                raise RuntimeError(tr("終了を確認できません。所有者確認まで解放を保留します"))
         if self.reader: self.reader.join(timeout=3)
         if p.stdin and not p.stdin.closed: p.stdin.close()
-        self.event("ワーカー終了確認",seconds=round(time.monotonic()-t,3),exit=p.returncode,
+        self.event(tr("ワーカー終了確認"),seconds=round(time.monotonic()-t,3),exit=p.returncode,
             owner=self.ready.get("owner","managed"),worker_alive=alive(self.ident))
         self.proc=self.ident=self.model=None
         self.ready={}
         self.phase="idle"
         self.sync()
         if p.returncode and not cancel:
-            raise RuntimeError("ACE の解放に失敗しました。logs/ace.log を確認してください")
+            raise RuntimeError(tr("ACE の解放に失敗しました。logs/ace.log を確認してください"))
     def start(self):
         """Keep one ACE worker while its settings and its code are unchanged."""
         if not (ROOT/"ace.json").is_file():
-            raise RuntimeError("ACE Music が未導入です。docs/SETUP.md の手順で setup_ace.py を実行してください")
+            raise RuntimeError(tr("ACE Music が未導入です。docs/SETUP.md の手順で setup_ace.py を実行してください"))
         cfg=config()
         key=(sha(ROOT/"ace.json"),sha(APP/"ace_worker.py"))
         if self.proc and self.proc.poll() is None and self.key==key and self.phase=="ready":
-            self.event("再利用",details=self.ready.copy())
+            self.event(tr("再利用"),details=self.ready.copy())
             return
-        if self.proc: self.stop("設定の更新")
+        if self.proc: self.stop(tr("設定の更新"))
         self.cfg=cfg
         self.key=key
-        self.stage("ace 起動中")
+        self.stage(tr("ace 起動中"))
         t=time.monotonic()
         self.model="ace"
         self.phase="starting"
-        self.event("起動開始")
+        self.event(tr("起動開始"))
         self.reader=None
         self.q=queue.Queue()
         with (ROOT/"logs/ace.log").open("ab") as log:
@@ -141,23 +142,23 @@ class Manager:
         self.sync()
         self.ready=self.receive("ready",cfg["load_timeout"])
         self.phase="ready"
-        self.event("準備完了",seconds=round(time.monotonic()-t,3),details=self.ready.copy())
+        self.event(tr("準備完了"),seconds=round(time.monotonic()-t,3),details=self.ready.copy())
     def refine_responses(self,model,folder,errors,endings=None):
         import mm_response
         mm_response.refine(self,model,folder,errors,endings)
 
     def generate(self,payload):
         self.start()
-        self.stage("ace 推論中")
+        self.stage(tr("ace 推論中"))
         self.phase="generating"
         self.sync()
         t=time.monotonic()
-        self.send(dict(op="generate",**payload))
+        self.send(dict(op="generate",language=language(),**payload))
         item=self.receive("done",self.cfg["inference_timeout"])
         self.phase="ready"
         self.used=time.monotonic()
         # ABC and the plan are stored once with the run, not copied into the global runtime log.
-        self.event("推論完了",seconds=round(self.used-t,3),
+        self.event(tr("推論完了"),seconds=round(self.used-t,3),
                    details={k:v for k,v in item.items() if k!="ace_trace"},device=self.ready.get("device"))
         return item
     def recover(self):
@@ -168,16 +169,16 @@ class Manager:
             # 前の親が消えたワーカーはパイプの EOF で自己終了する。外部プロセスを停止しない。
             limit=time.monotonic()+self.cfg["stop_timeout"]
             while alive(prev["worker"]) and time.monotonic()<limit: time.sleep(.5)
-            if alive(prev["worker"]): raise RuntimeError("前回のワーカーが終了するのを待っています")
+            if alive(prev["worker"]): raise RuntimeError(tr("前回のワーカーが終了するのを待っています"))
         if (STATE/"ace-service.json").exists():
             with (ROOT/"logs/ace.log").open("ab") as log:
                 ret=subprocess.run([sys.executable,"-I","-u",str(APP/"ace_worker.py"),"--recover"],cwd=ROOT,
                     env=clean_env(),stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
-                if ret.returncode: print("ACEの所有権または利用状況が不明。停止を保留しました")
+                if ret.returncode: print(tr("ACEの所有権または利用状況が不明。停止を保留しました"))
         for r in rows:
             result=json.loads(r["result"] or "{}")
             state="cancelled" if r["cancel"] else "failed"
-            err="管理プロセス中断。完了済み工程を照合して resume で再開できます"
+            err=tr("管理プロセス中断。完了済み工程を照合して resume で再開できます")
             if result.get("output_dir"):
                 try:
                     d=moved(result["output_dir"])
@@ -187,13 +188,14 @@ class Manager:
                         state=m["state"]
                         err=None
                 except Exception: pass
-            update(r["id"],state=state,stage="中断後の照合",ended=time.time(),error=err)
-        self.event("管理開始")
+            update(r["id"],state=state,stage=tr("中断後の照合"),ended=time.time(),error=err)
+        self.event(tr("管理開始"))
     def run(self):
         self.recover()
         while True:
             with connection() as db:
-                r=single(db,"SELECT * FROM jobs WHERE state='queued' ORDER BY created,rowid LIMIT 1")
+                r=single(db,"SELECT jobs.*, language FROM jobs LEFT JOIN job_languages USING(id) "
+                            "WHERE state='queued' ORDER BY created,jobs.rowid LIMIT 1")
             if not r:
                 idle=time.monotonic()-self.used
                 if self.proc and (idle>=self.cfg["idle_seconds"] or self.proc.poll() is not None or self.phase!="ready"):
@@ -201,11 +203,13 @@ class Manager:
                 if not self.proc and idle>=self.cfg["manager_idle_seconds"]: return
                 time.sleep(.25)
                 continue
+            # This process consumes a single job at a time, including all child processes.
+            os.environ["CUELODY_LANG"] = r["language"] or "auto"
             self.j=r["id"]
             self.events=[]
             spec=json.loads(r["spec"])
             self.sync()
-            update(self.j,state="running",stage="開始",started=time.time())
+            update(self.j,state="running",stage=tr("開始"),started=time.time())
             state="completed"
             error=None
             touched=False
@@ -217,7 +221,7 @@ class Manager:
                     self.start()
                     update(self.j,result=dumps({"model":self.model,"details":self.ready}))
                 elif mode=="stop":
-                    self.stop("明示的な停止")
+                    self.stop(tr("明示的な停止"))
                 else:
                     import pipeline
                     state=pipeline.execute(self,spec)
@@ -229,7 +233,7 @@ class Manager:
                     try: self.stop(state,cancel=True)
                     except Exception: traceback.print_exc()
             finally:
-                update(self.j,state=state,stage={"completed":"完了","partial":"部分成功","failed":"失敗","cancelled":"キャンセル"}[state],
+                update(self.j,state=state,stage={"completed":tr("完了"),"partial":tr("部分成功"),"failed":tr("失敗"),"cancelled":tr("キャンセル")}[state],
                        ended=time.time(),error=error)
                 if touched or self.events or not self.proc: self.used=time.monotonic()
                 self.j=None
@@ -243,7 +247,7 @@ if __name__=="__main__":
             mgr.run()
         finally:
             try:
-                mgr.stop("管理終了")
+                mgr.stop(tr("管理終了"))
                 with connection() as db:
                     rt=runtime(db)
                     if rt.get("manager")==mgr.me: record()

@@ -1,3 +1,4 @@
+import {tr} from './i18n.ts'
 export type Span = {start:number; end:number}
 interface Section extends Span {
   id:string; name:string; bars?:number; role?:string; cue?:string; intent?:string; variation_of?:string
@@ -6,6 +7,19 @@ interface Section extends Span {
   detected?:number|null; detectedAt?:number|null
 }
 export interface Track {id:string; name:string; kind:string; overdub?:boolean; gain?:number; mute?:boolean; solo?:boolean}
+
+// These two labels are also engine identifiers. Only translate them for display.
+export function trackLabel(track?:{name:string;kind?:string}){
+  if(track?.kind==='drums' && track.name==='ドラム')return tr("ドラム")
+  if(track?.name==='合奏')return tr("合奏")
+  return track?.name??''
+}
+// Keep the stored section name intact for the planner and for section references.
+export function sectionLabel(name=''){
+  if(name==='全曲'||name==='選択範囲')return tr(name)
+  const number=/^区間 ([1-9]\d*)$/.exec(name)?.[1]
+  return number?tr("区間 {0}").replace('{0}',number):name
+}
 interface Asset {
   id:string; wav:string; tokens?:string; duration:number; seed?:number; ditSeed?:number
   prompt?:string; dit?:string; model?:string;sourceAsset?:string;sourceIn?:number;sourceOut?:number;tokenDuration?:number
@@ -27,8 +41,8 @@ export const kinds = ['hat','snare','kick','fill'] as const
 export interface Hit {id:string; time:number; kind:typeof kinds[number]; track:string; asset:string; velocity:number; mute?:boolean;guide?:boolean;pan?:number}
 interface Point {time:number; value:number}
 export const params = {
-  gain:['音量',-48,12,0,'dB'],lowpass:['フィルター',80,20000,20000,'Hz'],reverb:['残響',0,1,0,''],
-  delay:['ディレイ',0,1,0,''],duck:['ダッキング',0,1,0,''],alpha:['α',0,1,0,''],history:['参照履歴',0,32,4,'小節']
+  get gain(){return [tr("音量"),-48,12,0,'dB'] as const},get lowpass(){return [tr("フィルター"),80,20000,20000,'Hz'] as const},get reverb(){return [tr("残響"),0,1,0,''] as const},
+  get delay(){return [tr("ディレイ"),0,1,0,''] as const},get duck(){return [tr("ダッキング"),0,1,0,''] as const},get alpha(){return ['α',0,1,0,''] as const},get history(){return [tr("参照履歴"),0,32,4,tr("小節")] as const}
 } as const
 export type Param = keyof typeof params
 export interface Project {
@@ -40,9 +54,31 @@ export interface Project {
 }
 export interface Codes {rate:number; codes:number[]}
 export type Method = 'ar'|'dit'|'edit'
-export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number;keep_score?:boolean}
-type SongRun = Omit<Job,'method'|'ar'|'dit'|'keep_score'>
+export type Strategy = 'cover'|'cover_style'|'score'|'free'|'style'
+export type StyleSource = {id:string;file:string;parts:{name:string;start:number;frames:number}[]}
+export type StyleRange = {id:string;part:number;offset:number;frames:number}
+export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number;strategy?:Strategy;style?:StyleRange}
+type SongRun = Omit<Job,'method'|'ar'|'dit'|'strategy'|'style'>
+export const usesStyle=(strategy:Strategy)=>strategy==='cover_style'||strategy==='style'
+export const usesScore=(strategy:Strategy)=>strategy==='cover'||strategy==='cover_style'||strategy==='score'
+export const strategyLabels=()=>({
+  cover:tr("カバー生成"),cover_style:tr("カバー＋スタイル参照"),score:tr("楽譜＋元の演奏"),
+  free:tr("通常の再生成"),style:tr("スタイル参照")
+})
+export function takeOptions(preference:Strategy,score:{available:boolean;reason:string},end:number){
+  const cover=score.available&&end<=600
+  const available={cover,cover_style:cover,score:score.available,free:true,style:true}
+  const recommended:Strategy=cover?'cover':score.available?'score':'free'
+  const strategy=available[preference]?preference:recommended
+  const reason=score.reason||(!cover?tr("カバーは選択の終わりが曲頭から600秒以内の場合に使えます。"):'')
+  return {available,strategy,recommended,reason}
+}
 export type Proposal = {instrument:string;section:number;name:string;ar:string;dit:string;lockAr:boolean;lockDit:boolean;aiAr?:string;aiDit?:string}
+export function proposalLabel(item:Proposal){
+  const drums=item.section===-1
+  const instrument=drums?tr("ドラム"):trackLabel({name:item.instrument})
+  return instrument+'　·　'+(drums?tr("打点用素材"):sectionLabel(item.name))
+}
 // null requests an ACE caption. A string supplies context without requesting that role.
 export type TakeRow = Span & {source:string;ar:string|null;dit:string|null}
 export type TakePlan = {track:string;seed:number;rows:TakeRow[];wholeSong?:boolean}
@@ -57,6 +93,8 @@ export type Library = {recent:ListItem[]; recovery:ListItem[];pending:boolean;re
 export type Action = 'open'|'import'|'recent'|'recovery'|'pending'|'new'|'save'|'saveAs'|'render'|'regenerate'|'regenerate_song'|'add_track'|'preview'
 export type Request = {op:Action; id?:string; options?:Compose; model?:Project; job?:Job; runs?:SongRun[]; instrument?:Instrument}
 export type MMAPI = {
+  pickStyle:()=>Promise<StyleSource|null>
+  language:(choice?:import('./i18n.ts').Choice)=>Promise<import('./i18n.ts').LanguageState>
   propose:(options:Compose,rethink:boolean,manual?:boolean)=>Promise<Proposal[]>
   proposeTrack:(model:Project,instrument:Instrument,rethink:boolean,manual:boolean)=>Promise<Proposal[]>
   proposeTake:(model:Project,take:TakePlan)=>Promise<Proposal[]>
@@ -126,19 +164,19 @@ export function scoreState(p:Project,track:string,r:Span,bank?:ReadonlyMap<strin
   const current=(c:Clip)=>active(c)&&!c.mute
   const candidates=p.assets.filter(a=>a.score&&a.tokens&&groups.has(a.id)).reverse()
     .sort((a,b)=>Number(groups.get(b.id)!.some(current))-Number(groups.get(a.id)!.some(current)))
-  let reason='選択範囲全体に対応する楽譜と演奏トークンがありません。'
+  let reason=tr("選択範囲全体に対応する楽譜と演奏トークンがありません。")
   for(const a of candidates){
     const rows=groups.get(a.id)!,origin=a.scoreStart??0
     if(!covers(rows))continue
     if(!Number.isFinite(origin)||!covers(rows.filter(c=>Math.abs(c.start-origin-c.in)<=.0001&&Math.abs(c.end-origin-c.out)<=.0001))){
-      reason='移動・複製・伸縮した演奏は楽譜と位置が合いません。'
+      reason=tr("移動・複製・伸縮した演奏は楽譜と位置が合いません。")
       continue
     }
     const head=scoreClock(a.score!)
-    if(!head){reason='元の楽譜の先頭を読み取れません。';continue}
-    if(head.bpm!==p.bpm||head.meter!==p.meter){reason='曲のテンポまたは拍子が楽譜の先頭と異なります。';continue}
+    if(!head){reason=tr("元の楽譜の先頭を読み取れません。");continue}
+    if(head.bpm!==p.bpm||head.meter!==p.meter){reason=tr("曲のテンポまたは拍子が楽譜の先頭と異なります。");continue}
     const assets=new Map(p.assets.map(a=>[a.id,a]))
-    const gap={available:false,reason:'曲の頭から選択範囲までの演奏トークンが途切れています。'}
+    const gap={available:false,reason:tr("曲の頭から選択範囲までの演奏トークンが途切れています。")}
     let cursor=0
     for(const c of clips){
       if(c.start>=r.start-1e-7)break
@@ -160,7 +198,7 @@ export const bar=(p:Pick<Project,'bpm'|'meter'>)=>{
 }
 export const beatAt=(p:Project,t:number)=>{
   const pos=t/bar(p)+1e-7
-  return Math.floor(pos)+1+' 小節  '+(Math.floor(pos%1*Number(p.meter.split('/')[0]))+1)+' 拍'
+  return Math.floor(pos)+1+tr(" 小節  ")+(Math.floor(pos%1*Number(p.meter.split('/')[0]))+1)+tr(" 拍")
 }
 export function time(t:number) {
   const cs=Math.max(0,Math.round(t*100))
@@ -168,7 +206,7 @@ export function time(t:number) {
 }
 export function normalize(input:Project):Project {
   const p=structuredClone(input)
-  if (p.version!==2||!(p.duration>0)||!Number.isFinite(p.duration)) throw Error('プロジェクトの形式や長さを確認してください。')
+  if (p.version!==2||!(p.duration>0)||!Number.isFinite(p.duration)) throw Error(tr("プロジェクトの形式や長さを確認してください。"))
   p.bpm=p.bpm>0?p.bpm:120; p.meter||='4/4'; p.plan??={}; p.sections??=[];p.clips??=[];p.tracks??=[];p.assets??=[]
   p.prompts??=[];p.drums??=[];p.automation??=[];p.history??=[]
   p.sections.sort((a,b)=>a.start-b.start)
@@ -345,7 +383,7 @@ export function takeRequests(rows:ReturnType<typeof promptRows>,mode:'auto'|'bot
 // take groups are boundaries of their own so that old takes can still be auditioned.
 export function songPlan(p:Project){
   const tracks=[]
-  let problem=p.duration>1200?'全曲の再生成は20分以内の曲に対応しています。':''
+  let problem=p.duration>1200?tr("全曲の再生成は20分以内の曲に対応しています。"):''
   for(const t of p.tracks){
     if(t.kind==='drums'||t.overdub||t.mute)continue
     const clips=p.clips.filter(c=>c.track===t.id&&active(c))
@@ -365,16 +403,16 @@ export function songPlan(p:Project){
     const rows=spans.flatMap(span=>{
       const parts=promptRows(p,t.id,span,'ar',true)
       if(len(span)<.08||parts.some(({span:r})=>Math.round((r.end-span.start)*25)<=Math.round((r.start-span.start)*25))){
-        problem||=t.name+' に短すぎる区間があります。25 Hz の境界と演奏範囲を確認してください。'
+        problem||=trackLabel(t)+tr(" に短すぎる区間があります。25 Hz の境界と演奏範囲を確認してください。")
       }
       return parts
     })
     const requests=takeRequests(rows,'both')
-    if(requests.some(r=>!r.source.trim()))problem||=t.name+' の全体または局所プロンプトを入力してください。'
-    if(rows.some(r=>r.lockAr&&!r.ar.trim()||r.lockDit&&!r.dit.trim()))problem||=t.name+' の空の指示の固定を解除してください。'
+    if(requests.some(r=>!r.source.trim()))problem||=trackLabel(t)+tr(" の全体または局所プロンプトを入力してください。")
+    if(rows.some(r=>r.lockAr&&!r.ar.trim()||r.lockDit&&!r.dit.trim()))problem||=trackLabel(t)+tr(" の空の指示の固定を解除してください。")
     tracks.push({track:t,spans,rows,requests})
   }
-  if(!tracks.length)problem='再生成できる演奏がありません。固定やミュート、休止を確認してください。'
+  if(!tracks.length)problem=tr("再生成できる演奏がありません。固定やミュート、休止を確認してください。")
   return {tracks,problem}
 }
 export function songRuns(p:Project,plan:ReturnType<typeof songPlan>,seed:number,fade:number):SongRun[]{
@@ -397,14 +435,14 @@ export function songRuns(p:Project,plan:ReturnType<typeof songPlan>,seed:number,
   }))
 }
 export function applyProposals(p:Project,track:string,rows:TakeRow[],answers:Proposal[]){
-  if(answers.length!==rows.length)throw Error('ACE の提案数が一致しません。')
+  if(answers.length!==rows.length)throw Error(tr("ACE の提案数が一致しません。"))
   rows.forEach((row,i)=>{
     const answer=answers[i]
     const patch:Partial<Prompt>={}
     for(const role of ['Ar','Dit'] as const){
       const k=role==='Ar'?'ar':'dit'
       if(row[k]!==null)continue
-      if(!answer[k]?.trim())throw Error('ACE の指示が空です。')
+      if(!answer[k]?.trim())throw Error(tr("ACE の指示が空です。"))
       patch[`draft${role}`]=answer[k]
       patch[`draftLock${role}`]=false
       patch[`draftAuto${role}`]=true
@@ -422,8 +460,8 @@ export function shortPrompt(text:string,others:string[]){
   return text.slice(offset)
 }
 export function choose(p:Project,group:string,take:string) {
-  if(!p.clips.some(c=>c.takeGroup===group&&c.take===take))throw Error('テイクが見つかりません。')
-  if(p.clips.some(c=>c.takeGroup===group&&c.locked&&active(c)))throw Error('固定を解除してください。')
+  if(!p.clips.some(c=>c.takeGroup===group&&c.take===take))throw Error(tr("テイクが見つかりません。"))
+  if(p.clips.some(c=>c.takeGroup===group&&c.locked&&active(c)))throw Error(tr("固定を解除してください。"))
   for(const c of [...p.clips,...p.prompts]) if(c.takeGroup===group&&c.take)c.active=c.take===take
 }
 export function trim<T extends Clip|Prompt>(e:T,start:number,end:number):T {
@@ -444,7 +482,7 @@ function outside<T extends Clip|Prompt>(e:T,r:Span) {
 }
 export function split(p:Project,id:string,t:number){
   const c=p.clips.find(c=>c.id===id)
-  if(!c||c.locked||t<=c.start+.001||t>=c.end-.001)throw Error('固定されていないクリップの内側に再生位置を移動してください。')
+  if(!c||c.locked||t<=c.start+.001||t>=c.end-.001)throw Error(tr("固定されていないクリップの内側に再生位置を移動してください。"))
   const b=trim(c,t,c.end)
   p.clips.splice(p.clips.indexOf(c),1,{...trim(c,c.start,t),id},b)
   return b
@@ -458,19 +496,19 @@ export function setLock(p:Project,track:string,r:Span,locked:boolean) {
 }
 export function changeClip(p:Project,id:string,start:number,end:number){
   const c=p.clips.find(e=>e.id===id)
-  if(!c||c.locked||end-start<.005||start<0||end>p.duration+1e-6)throw Error('クリップの位置または長さを確認してください。')
-  if(p.clips.some(e=>e!==c&&active(e)&&e.track===c.track&&e.locked&&overlaps(e,{start,end})))throw Error('固定範囲と重なります。')
+  if(!c||c.locked||end-start<.005||start<0||end>p.duration+1e-6)throw Error(tr("クリップの位置または長さを確認してください。"))
+  if(p.clips.some(e=>e!==c&&active(e)&&e.track===c.track&&e.locked&&overlaps(e,{start,end})))throw Error(tr("固定範囲と重なります。"))
   c.start=round(start);c.end=round(end)
   c.fadeIn=Math.min(c.fadeIn||0,len(c));c.fadeOut=Math.min(c.fadeOut||0,len(c))
 }
 export function transfer(p:Project,track:string,r:Span,dest:number,move:boolean) {
   dest=round(dest)
   const target={start:dest,end:round(dest+len(r))}
-  if(dest<0||target.end>p.duration+1e-6)throw Error('貼り付け先が曲の範囲を超えています。')
+  if(dest<0||target.end>p.duration+1e-6)throw Error(tr("貼り付け先が曲の範囲を超えています。"))
   const items=p.clips.filter(c=>c.track===track&&active(c))
   const src=items.filter(c=>overlaps(c,r))
-  if(!src.length)throw Error('選択内にクリップがありません。')
-  if(items.some(c=>c.locked&&(overlaps(c,target)||move&&overlaps(c,r))))throw Error('固定を解除してから実行してください。')
+  if(!src.length)throw Error(tr("選択内にクリップがありません。"))
+  if(items.some(c=>c.locked&&(overlaps(c,target)||move&&overlaps(c,r))))throw Error(tr("固定を解除してから実行してください。"))
   function place<T extends Clip|Prompt>(list:T[],match:(e:T)=>boolean) {
     const copy=list.filter(c=>match(c)&&overlaps(c,r)).map(c=>{
       const x=trim(c,Math.max(r.start,c.start),Math.min(r.end,c.end))
@@ -486,7 +524,7 @@ export function transfer(p:Project,track:string,r:Span,dest:number,move:boolean)
   return target
 }
 export function mark(p:Project,r:Span,name:string){
-  if(len(r)<.01)throw Error('範囲を選択してください。')
+  if(len(r)<.01)throw Error(tr("範囲を選択してください。"))
   const m:Section={id:uid(),start:r.start,end:r.end,name,bars:round(len(r)/bar(p))}
   p.sections=p.sections.flatMap(s=>{
     if(!overlaps(s,r))return [s]
@@ -504,16 +542,16 @@ export function arrange(p:Project,id:string,op:SectionEdit,width=bar(p)*4){
   const parts:Piece[]=[]
   let t=0
   for(const s of p.sections){
-    if(s.start<t-1e-5)throw Error('曲の構成で重なっている部分を整理してください。')
+    if(s.start<t-1e-5)throw Error(tr("曲の構成で重なっている部分を整理してください。"))
     if(s.start-t>1e-6)parts.push({start:t,end:s.start})
     parts.push({s,start:s.start,end:s.end});t=s.end
   }
   if(p.duration-t>1e-6)parts.push({start:t,end:p.duration})
   const i=parts.findIndex(a=>a.s?.id===id)
-  if(i<0&&op!=='insert')throw Error('「曲の構成」から編集したい部分を選んでください。')
+  if(i<0&&op!=='insert')throw Error(tr("「曲の構成」から編集したい部分を選んでください。"))
   let newId=id
   if(op==='insert'){
-    const s={id:uid(),start:0,end:width,name:'新しい展開',bars:round(width/bar(p))}
+    const s={id:uid(),start:0,end:width,name:tr("新しい展開"),bars:round(width/bar(p))}
     newId=s.id;parts.splice(i<0?parts.length:i+1,0,{start:0,end:width,s,blank:true})
   }else if(op==='duplicate'){
     newId=uid()
@@ -522,10 +560,10 @@ export function arrange(p:Project,id:string,op:SectionEdit,width=bar(p)*4){
   else if(op==='delete'){parts.splice(i,1);newId=parts[i]?.s?.id||parts[i-1]?.s?.id||''}
   else {
     const j=i+(op==='right'?1:-1)
-    if(!parts[j])throw Error('これ以上移動できません。')
+    if(!parts[j])throw Error(tr("これ以上移動できません。"))
     ;[parts[i],parts[j]]=[parts[j],parts[i]]
   }
-  if(parts.some(e=>(e.size??len(e))<.001)||!parts.length)throw Error('曲の長さが短すぎます。')
+  if(parts.some(e=>(e.size??len(e))<.001)||!parts.length)throw Error(tr("曲の長さが短すぎます。"))
   const clips:Clip[]=[],prompts:Prompt[]=[],drums:Hit[]=[],sections:Section[]=[]
   const auto=p.automation.map(e=>({...e,points:[] as Point[]}))
   const groupMap=new Map<string,string>()

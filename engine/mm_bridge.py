@@ -8,6 +8,7 @@ import psutil
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
+from i18n import tr
 import mmake, mm_render, mm_takes
 from mm_util import NAME, ace_running, dumps, install_root, replacing, sha
 
@@ -22,14 +23,14 @@ def emit(**fields):
 def progress(text,**fields):emit(progress=text,**fields)
 def aborted(q):return bool(q.get("cancelFile") and Path(q["cancelFile"]).is_file())
 def cancellation(q):
-    if aborted(q):raise InterruptedError("キャンセルされました。前の版は維持されています。")
+    if aborted(q):raise InterruptedError(tr("キャンセルされました。前の版は維持されています。"))
 def backend():
     # Development checkouts live next to the editor; jobs always go to the installed queue.
     sys.path.insert(0,str(RT/"app"))
     try:
         import common,api
         if common.APP.resolve()!=(RT/"app").resolve():
-            raise RuntimeError("導入済みの Cuelody エンジンが見つかりません。docs/SETUP.md の手順で導入してください")
+            raise RuntimeError(tr("導入済みの Cuelody エンジンが見つかりません。docs/SETUP.md の手順で導入してください"))
         return common,api
     finally:sys.path.pop(0)
 
@@ -56,11 +57,11 @@ def exclusive(q,notify):
     common,api=backend()
     deadline=time.monotonic()+2400
     stop_requested=False; handle=None
-    notify("音楽生成の順番待ち")
+    notify(tr("音楽生成の順番待ち"))
     try:
         while handle is None:
             cancellation(q)
-            if time.monotonic()>deadline:raise TimeoutError("GPU使用中のジョブを確認してください")
+            if time.monotonic()>deadline:raise TimeoutError(tr("GPU使用中のジョブを確認してください"))
             handle=common.lock("manager")
             if handle:break
             state=common.runtime_status()
@@ -71,12 +72,12 @@ def exclusive(q,notify):
                 stop_requested=True
             time.sleep(.5)
         if ace_running():
-            raise RuntimeError("別のACEサービスが起動しています。手動生成を終えて停止後に再試行してください。")
+            raise RuntimeError(tr("別のACEサービスが起動しています。手動生成を終えて停止後に再試行してください。"))
         with common.connection() as db:
             if db.execute("SELECT 1 FROM jobs WHERE ended IS NULL AND state<>'queued'").fetchone():
-                raise RuntimeError("別のモデル処理を確認してください。")
+                raise RuntimeError(tr("別のモデル処理を確認してください。"))
         guard=common.lock("ace")
-        if not guard:raise RuntimeError("別のACE生成が進行中です。")
+        if not guard:raise RuntimeError(tr("別のACE生成が進行中です。"))
         with guard:yield
     finally:
         if handle:
@@ -120,17 +121,26 @@ def worker(stage,folder,q,notify,*,poll=None):
     if poll is not None:poll()
     if proc.returncode:
         print("\n".join(lines),file=sys.stderr)
-        raise RuntimeError("ACE 推論エラー " + " ".join(list(lines)[-2:]))
+        raise RuntimeError(tr("ACE 推論エラー ") + " ".join(list(lines)[-2:]))
 
 def generate_take(model,folder,q,notify):
     req=mm_takes.prepare(model,folder,q,include_following=True)
+    cover=req.get("strategy") in mm_takes.COVERS
+    style=q["style"]["codes"] if "style" in q else None
+    ar=req
+    if cover:ar=mm_takes.cover_request(req,style)
+    elif style:ar=dict(req,styleCodes=style)
     with tempfile.TemporaryDirectory(prefix="mmake-take-") as td:
         stage=Path(td)
-        mmake.write_json(stage/"request.json",req)
+        mmake.write_json(stage/"request.json",ar)
         with exclusive(q,notify):
             if req["method"]=="ar":worker("ar",stage,q,notify)
             else:mmake.write_json(stage/"codes.json",dict(rate=25,codes=req["past"]+req["frozen"]))
             cancellation(q)
+            if cover:
+                codes=mm_takes.cover_codes(req,mmake.read_codes(stage/"codes.json"))
+                mmake.write_json(stage/"codes.json",dict(rate=25,codes=codes))
+            if ar is not req:mmake.write_json(stage/"request.json",req)
             worker("dit",stage,q,notify)
         cancellation(q)
         return mm_takes.accept(model,folder,req,stage)
@@ -139,8 +149,8 @@ def generate_song(model,folder,q,notify):
     """Render the approved ranges into a private workspace and publish one complete mix."""
     files=mmake.check_model(model)
     runs=q.get("runs")
-    if not isinstance(runs,list) or not runs:raise ValueError("全曲の演奏範囲がありません")
-    if model["duration"]>1200:raise ValueError("全曲の再生成は20分以内の曲に対応しています")
+    if not isinstance(runs,list) or not runs:raise ValueError(tr("全曲の演奏範囲がありません"))
+    if model["duration"]>1200:raise ValueError(tr("全曲の再生成は20分以内の曲に対応しています"))
     targets={t["id"]:t["name"] for t in model["tracks"] if t.get("kind")!="drums" and not t.get("overdub") and not t.get("mute")}
     ends={}
     jobs=[]
@@ -149,16 +159,16 @@ def generate_song(model,folder,q,notify):
         a,b=r["start"],r["end"]
         if (track not in targets or not all(mmake.number(r.get(k)) for k in ("start","end","seed","alpha","history","fade"))
                 or not ends.get(track,0)<=a<b<=model["duration"]+.00001 or not .07999<=b-a<=600):
-            raise ValueError("全曲の再生成範囲を確認してください")
+            raise ValueError(tr("全曲の再生成範囲を確認してください"))
         ends[track]=b
         clips=sorted((c for c in model["clips"] if c["track"]==track and c.get("active",True)
                       and mm_takes.within(c,a,b)),key=lambda c:c["start"])
         cursor=a
         for c in clips:
             if c.get("locked") or c.get("mute") or c["start"]>cursor+.000001:
-                raise ValueError("固定・ミュート・空白の範囲を含んでいます")
+                raise ValueError(tr("固定・ミュート・空白の範囲を含んでいます"))
             cursor=max(cursor,c["end"])
-        if cursor<b-.000001:raise ValueError("演奏のない範囲を含んでいます")
+        if cursor<b-.000001:raise ValueError(tr("演奏のない範囲を含んでいます"))
         jobs.append(dict(method="ar",**{k:r[k] for k in ("track","start","end","seed","alpha","history","fade")}))
 
     def media(root,name):
@@ -176,7 +186,7 @@ def generate_song(model,folder,q,notify):
             for i,job in enumerate(jobs,1):
                 cancellation(q)
                 label=f"{i}/{len(jobs)}　{targets[job['track']]}　"
-                notify(label+"演奏を準備中")
+                notify(label+tr("演奏を準備中"))
                 req=mm_takes.prepare(model,work,job)
                 with tempfile.TemporaryDirectory(dir=work,prefix="run-") as temp:
                     stage=Path(temp)
@@ -195,7 +205,7 @@ def generate_song(model,folder,q,notify):
                 cancellation(q)
                 dst=media(folder,name)
                 dst.parent.mkdir(parents=True,exist_ok=True)
-                if dst.exists():raise ValueError("新しいテイクの保存先が重複しました")
+                if dst.exists():raise ValueError(tr("新しいテイクの保存先が重複しました"))
                 media(work,name).rename(dst)
                 published.append(dst)
             cancellation(q)
@@ -210,14 +220,14 @@ def mixdown(model,folder,notify):
     stamp=mm_render.signature(model)
     if (stamp!=model.get("_rendered") or not master.is_file()
         or sha(master)!=model.get("_renderedHash")):
-        notify("48 kHz ステレオでミックス中")
+        notify(tr("48 kHz ステレオでミックス中"))
         mm_render.render(model,folder)
         model["_rendered"]=stamp
         model["_renderedHash"]=sha(master)
     return master
 
 def _export(src,out):
-    if out.suffix.lower()!=".wav":raise ValueError("書き出し先の拡張子は .wav です")
+    if out.suffix.lower()!=".wav":raise ValueError(tr("書き出し先の拡張子は .wav です"))
     if src.resolve()==out.resolve():return
     out.parent.mkdir(exist_ok=True,parents=True)
     with replacing(out) as tmp:shutil.copyfile(src,tmp)
@@ -227,10 +237,12 @@ def execute(q,notify=progress):
     op=q["op"]
     path=Path(q["path"]).resolve() if q.get("path") else None
     if op=="validate":return dict(ok=True,validation=mmake.validate(path),path=path)
-    if not q.get("folder") or not Path(q["folder"]).is_absolute():raise ValueError("編集用フォルダーを指定してください")
+    if not q.get("folder") or not Path(q["folder"]).is_absolute():raise ValueError(tr("編集用フォルダーを指定してください"))
     folder=Path(q["folder"]).resolve()
     folder.mkdir(exist_ok=True,parents=True)
     result=dict(ok=True,folder=folder)
+    if op=="style_source":
+        return dict(ok=True,passages=mm_takes.style_source(path,folder))
     if op=="propose":
         import composition,mm_plan
         def run(stage):
@@ -259,12 +271,12 @@ def execute(q,notify=progress):
             row=api.submit(str(PROJECTS),"music",opts,str(uuid.uuid4()))
             state=wait_job(q,row["job_id"],notify)
             path=state.get("project") or state.get("project_path")
-            if not path:raise RuntimeError(state.get("error") or "プロジェクトが生成されませんでした。実行レポートを確認してください。")
+            if not path:raise RuntimeError(state.get("error") or tr("プロジェクトが生成されませんでした。実行レポートを確認してください。"))
             path=Path(path).resolve()
             result.update(job_id=row["job_id"],state=state["state"])
             if state["state"]=="partial":
-                result["review"]=state.get("structure_errors") or [state.get("error") or "検査結果を確認してください。"]
-        notify("素材と生成記録の照合")
+                result["review"]=state.get("structure_errors") or [state.get("error") or tr("検査結果を確認してください。")]
+        notify(tr("素材と生成記録の照合"))
         if op=="import":
             model=mmake.import_wav(path,folder,title=q.get("title"),bpm=q.get("bpm",120),meter=q.get("meter","4/4"))
             path=None
@@ -288,16 +300,16 @@ def execute(q,notify=progress):
             path=None
         master=mixdown(model,folder,notify)
         if op=="save":
-            notify("プロジェクトを保存・検証中")
+            notify(tr("プロジェクトを保存・検証中"))
             path=mmake.save(model,folder,path)
         if op=="render":
             if path:
                 if path!=master and path.is_relative_to(folder):
                     if any(mmake.media_path(folder,a["wav"])==path for a in model["assets"]):
-                        raise ValueError("元の演奏は上書きできません")
+                        raise ValueError(tr("元の演奏は上書きできません"))
                 _export(master,path)
             else:path=master
-    else:raise ValueError("未対応の操作です")
+    else:raise ValueError(tr("未対応の操作です"))
     result.update(model=model,path=path)
     return result
 

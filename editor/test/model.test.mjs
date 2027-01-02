@@ -1,7 +1,9 @@
 import test from 'node:test'
+import {setLocale,isChoice,systemLanguage,tr} from '../src/i18n.ts'
+setLocale('ja')
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {scoreState} from '../src/model.ts'
+import {scoreState,trackLabel,sectionLabel,proposalLabel,takeOptions,usesScore,usesStyle,strategyLabels} from '../src/model.ts'
 import {arrange,bar,changeClip,choose,curve,draft,instructions,mark,normalize,point,round,setContrast,setLock,shortPrompt,sourceAt,split,tokenRatio,transfer,updatePrompts,valueAt} from '../src/model.ts'
 import {applyProposals,compositionPrompt,globalPrompt,localPrompts,promptRows,promptSource,setGlobalPrompt,songPlan,songRuns,sourceDraft,takeRequests} from '../src/model.ts'
 const mk=()=>normalize({
@@ -24,6 +26,25 @@ test('score availability and reasons match the engine fixtures',()=>{
  const short=new Map([['original',{tokens:{codes:[0]}}]])
  assert.match(scoreState(data.project,r.track,r,short).reason,/途切れ/)
  assert.ok(scoreState(data.project,r.track,{start:0,end:.37}).available)
+})
+test('retake strategies choose a usable default and keep style and score independent',()=>{
+ const ok={available:true,reason:''},missing={available:false,reason:'Missing score'}
+ assert.equal(takeOptions('cover',ok,600).strategy,'cover')
+ assert.equal(takeOptions('cover',ok,600.01).strategy,'score')
+ assert.equal(takeOptions('free',ok,600.01).recommended,'score')
+ assert.match(takeOptions('cover',ok,601).reason,/600/)
+ const fallback=takeOptions('cover',missing,12)
+ assert.equal(fallback.strategy,'free')
+ assert.equal(fallback.reason,missing.reason)
+ for(const id of Object.keys(strategyLabels())){
+   assert.equal(takeOptions(id,ok,12).strategy,id)
+   assert.equal(takeOptions(id,ok,12).recommended,'cover')
+   assert.equal(takeOptions(id,missing,12).recommended,'free')
+   assert.equal(fallback.available[id],!usesScore(id))
+   assert.equal(usesStyle(id),['cover_style','style'].includes(id))
+ }
+ assert.equal(takeOptions('style',missing,12).strategy,'style')
+ assert.equal(takeOptions('free',ok,12).strategy,'free')
 })
 test('editable tempo, mixed meter and fractional beats',()=>{
  assert.equal(bar(mk()),2)
@@ -319,4 +340,46 @@ test('continuous alpha applies to the pulse without changing the lead or the adj
    for(const t of [4,4.24,4.96])assert.equal(instructions(p,'t',t).alpha,v)
    assert.equal(instructions(p,'t',3).ar,'B')
  }
+})
+
+test('OS language order, Chinese script override and English fallback',()=>{
+  for(const [input,expected] of [
+    [[], 'en'],[['ko-KR'],'en'],[['fr-CA','ja-JP','en-US'],'ja'],[['en-CA','zh-TW'],'en'],
+    [['zh-Hans-TW'],'zh-CN'],[['zh_SG'],'zh-CN'],[['zh'],'zh-CN'],[['zh-Hant'],'zh-TW'],
+    [['zh-HK'],'zh-TW'],[['zh-MO'],'zh-TW'],[['zh_TW'],'zh-TW']
+  ])assert.equal(systemLanguage(input),expected)
+  assert.ok(isChoice('auto'))
+  for(const invalid of ['__proto__','constructor','zh','',null,[]])assert.equal(isChoice(invalid),false)
+})
+
+test('Editor catalogs, built-in track labels and project data are independent',()=>{
+  const p=mk(),before=JSON.stringify(p)
+  const load=lang=>JSON.parse(readFileSync(new URL('../src/locales/'+lang+'.json',import.meta.url),'utf8'))
+  const en=load('en')
+  try{
+    for(const lang of ['en','zh-CN','zh-TW']){
+      const messages=load(lang)
+      assert.deepEqual(Object.keys(messages).sort(),Object.keys(en).sort())
+      setLocale(lang)
+      for(const [key,value] of Object.entries(messages)){
+        assert.ok(value.trim(),key)
+        if(key.includes('docs/SETUP.md'))assert.ok(value.includes('docs/SETUP.'+lang+'.md'),value)
+        assert.equal(tr(key),value)
+      }
+      assert.equal(trackLabel(p.tracks[1]),messages['ドラム'])
+      assert.equal(trackLabel({kind:'audio',name:'ドラム'}),'ドラム')
+      assert.equal(trackLabel({name:'合奏'}),messages['合奏'])
+      const short=mk()
+      short.tracks[0].name='合奏'
+      short.clips[0].end=.04
+      assert.ok(songPlan(short).problem.startsWith(messages['合奏']))
+      assert.equal(sectionLabel('全曲'),messages['全曲'])
+      assert.equal(sectionLabel('選択範囲'),messages['選択範囲'])
+      assert.equal(sectionLabel('区間 12'),messages['区間 {0}'].replace('{0}','12'))
+      assert.equal(sectionLabel('区間 12 · Coda'),'区間 12 · Coda')
+      assert.equal(proposalLabel({section:-1,instrument:'ドラム',name:'打点用素材'}),messages['ドラム']+'　·　'+messages['打点用素材'])
+      assert.equal(proposalLabel({section:0,instrument:'合奏',name:'打点用素材'}),messages['合奏']+'　·　打点用素材')
+      assert.equal(JSON.stringify(p),before)
+    }
+  }finally{setLocale('ja')}
 })

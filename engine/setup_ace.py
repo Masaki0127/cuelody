@@ -17,6 +17,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from i18n import Parser, tr
 from download import fetch, uv
 from mm_util import ACE_CLI_SHA, ACE_VERSION, OFFLINE, ace_env, atomic, install_root, read_json, replacing, sha
 
@@ -41,15 +42,15 @@ from importlib.metadata import version
 import acemusic, torch
 base = pathlib.Path(sys.argv[1])
 if version("acemusic") != sys.argv[2]:
-    raise SystemExit(f"ACE Music {sys.argv[2]} が必要です。ace/environment.json を退避して再実行してください")
+    raise SystemExit(sys.argv[3])
 assert pathlib.Path(acemusic.__file__).is_relative_to(base), acemusic.__file__
 assert pathlib.Path(sys.base_prefix).is_relative_to(base / "python"), sys.base_prefix
 if "--gpu" in sys.argv:
     if not torch.cuda.is_available():
-        raise SystemExit("GPU を利用できません。AMD のドライバーと --gpu-target を確認してください")
+        raise SystemExit(sys.argv[4])
     device = torch.cuda.get_device_properties(0)
     grid = torch.arange(65536, device="cuda:0", dtype=torch.float32).reshape(256, 256) / 65536
-    assert torch.allclose((grid @ grid).cpu(), grid.cpu() @ grid.cpu(), rtol=1e-3), "GPU の計算結果が一致しません"
+    assert torch.allclose((grid @ grid).cpu(), grid.cpu() @ grid.cpu(), rtol=1e-3), sys.argv[5]
     info = dict(device=device.name, arch=device.gcnArchName, total=device.total_memory,
                 torch=torch.__version__, hip=torch.version.hip)
     (base / "gpu.json").write_text(json.dumps(info), "utf-8")
@@ -62,23 +63,15 @@ def accept(agreed):
     text = fetch(f"{HUB}/resolve/{WEIGHTS['revision']}/LICENSE", ACE / "MODEL-LICENSE.txt", LICENSE_SHA)
     if CONFIG.is_file():
         return
-    print(f"""
-ACE Music v1 Flash の重みには、Cuelody とは別の規約が適用されます。
-  全文　{text}
-  配布元　{HUB}
-主な条件（要約です。全文を確認してください）
-  ・生成に使う画面や製品に「ACE Music」の名前とリンクを表示する
-  ・年間売上が50万米ドルを超える場合や、生成機能を他者に提供する場合は個別の許諾が必要
-  ・出力を他の AI モデルの学習に使わない
-""", flush=True)
+    print(tr("\nACE Music v1 Flash の重みには、Cuelody とは別の規約が適用されます。\n  全文　{0}\n  配布元　{1}\n主な条件（要約です。全文を確認してください）\n  ・生成に使う画面や製品に「ACE Music」の名前とリンクを表示する\n  ・年間売上が50万米ドルを超える場合や、生成機能を他者に提供する場合は個別の許諾が必要\n  ・出力を他の AI モデルの学習に使わない\n", text, HUB), flush=True)
     if agreed:
         return
     try:
-        answer = input("同意する場合は yes と入力してください: ")
+        answer = input(tr("同意する場合は yes と入力してください: "))
     except EOFError:
         answer = ""
     if answer.strip().lower() != "yes":
-        raise SystemExit("同意が確認できないため中止しました。全文を読んだ本人が --accept-license を付けて再実行できます")
+        raise SystemExit(tr("同意が確認できないため中止しました。全文を読んだ本人が --accept-license を付けて再実行できます"))
 
 
 def command_line():
@@ -88,7 +81,7 @@ def command_line():
         if current == ACE_CLI_SHA:
             return
         if current != CLI_SHA_043:
-            raise ValueError(f"ACE の実行ファイルが配布版と一致しません。上書きしません　{exe}")
+            raise ValueError(tr("ACE の実行ファイルが配布版と一致しません。上書きしません　{0}", exe))
     archive = fetch(CLI, ROOT / f"downloads/acemusic-{ACE_VERSION}-windows-amd64.zip", CLI_SHA, CLI_SIZE)
     # Preserve the verified previous CLI on a bad archive or interrupted extraction.
     with replacing(exe) as staged:
@@ -96,7 +89,7 @@ def command_line():
             name, = (n for n in z.namelist() if n.rsplit("/", 1)[-1] == "acemusic.exe")
             staged.write_bytes(z.read(name))
         if sha(staged) != ACE_CLI_SHA:
-            raise ValueError("展開した ACE の実行ファイルが配布版と一致しません")
+            raise ValueError(tr("展開した ACE の実行ファイルが配布版と一致しません"))
     archive.unlink()
 
 
@@ -147,27 +140,27 @@ def weights(source):
         have = source / entry["path"] if source else None
         if not target.is_file() and have and have.is_file():
             if sha(have) != entry["sha256"]:
-                raise ValueError(f"指定された重みが配布版と一致しません　{have}")
+                raise ValueError(tr("指定された重みが配布版と一致しません　{0}", have))
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 target.hardlink_to(have)
             except OSError:
                 shutil.copyfile(have, target)
         fetch(f"{HUB}/resolve/{WEIGHTS['revision']}/{entry['path']}", target, entry["sha256"], entry["size"])
-    print("重み", len(WEIGHTS["files"]), "件を照合しました", flush=True)
+    print(tr("重み"), len(WEIGHTS["files"]), tr("件を照合しました"), flush=True)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--models", type=Path, metavar="FOLDER", help="取得済みの重みのフォルダー。照合して再利用します")
-    parser.add_argument("--gpu-target", default=GPU, help=f"GPU の種類。確認済みは {GPU}（RX 9070 系）のみ。例 gfx1100")
-    parser.add_argument("--accept-license", action="store_true", help="規約の全文を確認して同意済みの場合に指定")
-    parser.add_argument("--skip-gpu-check", action="store_true", help="GPU を使わずに導入と照合だけを行う")
+    parser = Parser(description=tr(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--models", type=Path, metavar="FOLDER", help=tr("取得済みの重みのフォルダー。照合して再利用します"))
+    parser.add_argument("--gpu-target", default=GPU, help=tr("GPU の種類。確認済みは {0}（RX 9070 系）のみ。例 gfx1100", GPU))
+    parser.add_argument("--accept-license", action="store_true", help=tr("規約の全文を確認して同意済みの場合に指定"))
+    parser.add_argument("--skip-gpu-check", action="store_true", help=tr("GPU を使わずに導入と照合だけを行う"))
     args = parser.parse_args()
     if sys.platform != "win32":
-        raise SystemExit("この手順は Windows 専用です")
+        raise SystemExit(tr("この手順は Windows 専用です"))
     if not args.gpu_target.startswith("gfx") or not args.gpu_target.isalnum():
-        parser.error("--gpu-target は gfx1201 の形式で指定してください")
+        parser.error(tr("--gpu-target は gfx1201 の形式で指定してください"))
     ACE.mkdir(parents=True, exist_ok=True)
     accept(args.accept_license)
     command_line()
@@ -175,11 +168,14 @@ def main():
     weights(args.models)
     for name in ("config", "songs", "triton"):
         (ACE / name).mkdir(exist_ok=True)
-    subprocess.run([str(python), "-I", "-c", CHECK, str(ACE), ACE_VERSION, *([] if args.skip_gpu_check else ["--gpu"])],
+    subprocess.run([str(python), "-I", "-c", CHECK, str(ACE), ACE_VERSION,
+                    tr("ACE Music {0} が必要です。ace/environment.json を退避して再実行してください", ACE_VERSION),
+                    tr("GPU を利用できません。AMD のドライバーと --gpu-target を確認してください"),
+                    tr("GPU の計算結果が一致しません"), *([] if args.skip_gpu_check else ["--gpu"])],
                    check=True, cwd=ACE, env={**os.environ, **OFFLINE, **ace_env(ACE)})
     atomic(CONFIG, dict(version=ACE_VERSION, code_rev=COMMIT, weights_rev=WEIGHTS["revision"],
                         models=str(ACE / "models")))
-    print("ACE Music の導入が完了しました　" + str(ACE))
+    print(tr("ACE Music の導入が完了しました　") + str(ACE))
 
 
 if __name__ == "__main__":

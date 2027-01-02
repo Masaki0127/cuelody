@@ -1,5 +1,6 @@
 """Portable projects made from real, completed local ACE sessions."""
 from __future__ import annotations
+from i18n import tr
 from copy import deepcopy
 from pathlib import Path
 import re
@@ -16,10 +17,10 @@ import performance
 def session_path(result):
     sid = result.get("session_id")
     if not isinstance(sid,str) or not re.fullmatch("[a-f0-9]{32}",sid):
-        raise ValueError("生成済みの ACE session_id がありません")
+        raise ValueError(tr("生成済みの ACE session_id がありません"))
     path = local(str(result.get("session_dir",ROOT/"ace"/"songs"/"versions"/sid)))
     if path.name != sid or not (path/"session.json").is_file():
-        raise ValueError("対応する ACE セッションを確認できません " + sid)
+        raise ValueError(tr("対応する ACE セッションを確認できません ") + sid)
     return path
 
 
@@ -64,11 +65,11 @@ def blueprint(o, title):
 def _write(model, folder, destination, audio):
     if not all(a.get("tokens") and a.get("prompt") and a.get("dit") for a in model["assets"]
                if not a.get("sourceAsset") and a.get("kind")!="previous-mix"):
-        raise ValueError("生成素材に実際の音楽トークンまたはプロンプトがありません")
+        raise ValueError(tr("生成素材に実際の音楽トークンまたはプロンプトがありません"))
     model["plan"]["generationMasterHash"] = sha(audio)
     path = mmake.save(model,folder,destination)
     if sha(audio) != sha(folder/model["master"]):
-        raise ValueError("プロジェクトと出力マスターが一致しません")
+        raise ValueError(tr("プロジェクトと出力マスターが一致しません"))
     return path
 
 
@@ -85,7 +86,7 @@ def standard(audio, result, design, form, destination, mgr=None):
             m["plan"]["score"] = design["score"]
         asset = m["assets"][0]
         if asset.get("session") != result["session_id"]:
-            raise ValueError("ACE 素材のセッションが一致しません")
+            raise ValueError(tr("ACE 素材のセッションが一致しません"))
         m["prompts"][0].update(ar=design["prompts"][0]["ar"],dit=asset["dit"],asset=asset["id"])
         voiced=None
         natural=mgr is not None and mm_ending.enabled(p)
@@ -113,7 +114,7 @@ def standard(audio, result, design, form, destination, mgr=None):
             for row,item in zip(sections,p["instructions"],strict=True):
                 if not natural:
                     row["end"]=min(m["duration"],row["end"])
-                if row["start"]>=row["end"]:raise ValueError("ACE の出力が指定区間より短すぎます")
+                if row["start"]>=row["end"]:raise ValueError(tr("ACE の出力が指定区間より短すぎます"))
                 m["prompts"].append({**template,**item,"id":"pr-"+row["id"],"section":row["id"],
                                       "start":row["start"],"end":row["end"]})
         if sections:
@@ -130,18 +131,18 @@ def standard(audio, result, design, form, destination, mgr=None):
 def _layout(model, folder, ffmpeg, design, errors, warnings):
     assets = {a["id"]:a for a in model["assets"]}
     bar = bar_seconds(model["meter"],model["bpm"])
-    tracks = [dict(id="keys",name="主題・演奏",kind="audio",gain=-6,mute=False,solo=False)]
+    tracks = [dict(id="keys",name=tr("主題・演奏"),kind="audio",gain=-6,mute=False,solo=False)]
     if "kit" in assets:
         tracks.append(dict(id="drums",name="ドラム",kind="drums",gain=-5,mute=False,solo=False))
         missing = performance.cut_kit(model,folder,assets["kit"],ffmpeg)
         if missing:
-            warnings.append("分離できなかった打音　"+", ".join(missing))
+            warnings.append(tr("分離できなかった打音　")+", ".join(missing))
     model["tracks"] = tracks
     original = {}
     pieces = []
     for row in model["sections"]:
         start, end = row["start"],row["end"]
-        marker = f"{row['name']}（{start:.3f}〜{end:.3f}秒）"
+        marker = tr("{0}（{1}〜{2}秒）", row['name'], f'{start:.3f}', f'{end:.3f}')
         cursor = start
         quote = row["quote_bars"]*bar
         parts = []
@@ -155,7 +156,7 @@ def _layout(model, folder, ffmpeg, design, errors, warnings):
                                          section=row["id"],history=row["history"]))
                 cursor += length
             if abs(start+quote-cursor) > .00001:
-                errors.append(marker+"　主題の引用範囲が不足しています")
+                errors.append(marker+tr("　主題の引用範囲が不足しています"))
         if row.get("material"):
             asset = assets[row["material"]]
             data = performance.decode(folder/asset["wav"],ffmpeg)
@@ -165,17 +166,17 @@ def _layout(model, folder, ffmpeg, design, errors, warnings):
             if issue:
                 errors.append(marker+"　"+issue)
             if head >= stop:
-                raise ValueError(marker+"　使える演奏範囲がありません")
+                raise ValueError(marker+tr("　使える演奏範囲がありません"))
             speed = (stop-head)/(end-cursor)
             if attack is not None:
                 row["responseAt" if quote else "detectedAt"] = round(cursor+attack/speed,6)
                 if attack/speed > min(.45,60/model["bpm"]):
-                    warnings.append(marker+"　演奏の立ち上がりが遅めです")
+                    warnings.append(marker+tr("　演奏の立ち上がりが遅めです"))
             parts.append(dict(asset=asset["id"],start=cursor,end=end,head=head,speed=speed,
                               section=row["id"],history=row["history"],gain=trim or 0))
             if quote and any(sha(folder/assets[p["asset"]]["tokens"])==sha(folder/asset["tokens"]) or
                              sha(folder/assets[p["asset"]]["wav"])==sha(folder/asset["wav"]) for p in parts[:-1]):
-                errors.append(marker+"　応答が引用元と同一素材です。応答を再生成してください")
+                errors.append(marker+tr("　応答が引用元と同一素材です。応答を再生成してください"))
         if quote:
             row["detectedAt"] = start
             row["responseStart"] = round(start+quote,9)
@@ -221,7 +222,7 @@ def arrange(mgr, design, audio, destination, ffmpeg, progress):
         folder = Path(temp)
         for index, task in enumerate(design["materials"],1):
             aid = task["id"]
-            progress(f"ACE 素材 {index}/{len(design['materials'])}　{aid}")
+            progress(tr("ACE 素材 {0}/{1}　{2}", index, len(design['materials']), aid))
             wav = folder/(aid+".wav")
             request = dict(output=str(wav),seed=task["seed"],duration=task["duration"],bpm=p["bpm"],
                            meter=p["meter"],keyscale=p["key"],prompt=task["ar"],plan_caption=task["dit"],
@@ -229,18 +230,18 @@ def arrange(mgr, design, audio, destination, ffmpeg, progress):
             result = mgr.generate(request)
             asset = mmake.add_session(model,folder,wav,session_path(result),aid)
             if asset.get("session") != result["session_id"] or asset.get("seed") != task["seed"]:
-                raise ValueError("ACE の生成条件と素材が一致しません " + aid)
+                raise ValueError(tr("ACE の生成条件と素材が一致しません ") + aid)
             if asset["prompt"]!=task["ar"] or asset["dit"]!=task["dit"]:
-                errors.append(aid+"　実際のARまたはDiT条件が設計と一致しません")
+                errors.append(aid+tr("　実際のARまたはDiT条件が設計と一致しません"))
             model["history"].append(dict(action="generate",session=asset["session"],asset=aid,seed=asset["seed"]))
             wav.unlink()
-        progress("実音の切り出し・主題の配置・ドラム抽出")
+        progress(tr("実音の切り出し・主題の配置・ドラム抽出"))
         _layout(model,folder,ffmpeg,design,errors,warnings)
         natural = mm_ending.enabled(p)
         endings = {} if natural else None
         if any(r.get("quote_bars") and r.get("material") and r.get("history",4) for r in model["sections"]):
             mgr.refine_responses(model,folder,errors,endings)
-        progress("ミックスとプロジェクトの保存")
+        progress(tr("ミックスとプロジェクトの保存"))
         master = mm_ending.finish(model,folder,mgr,endings) if natural else mm_render.render(model,folder)
         if not natural and (trim := mm_render.trim_peak(model)):
             model["history"].append(dict(action="peak trim",gain=trim))

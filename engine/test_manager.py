@@ -50,6 +50,7 @@ class _Fixture(unittest.TestCase):
         cls.w.mkdir()
         for f in APP.glob("*.py"):
             if not f.name.startswith("test_") or f.name=="test_session.py":shutil.copyfile(f,r/"app"/f.name)
+        shutil.copytree(APP/"locales", r/"app/locales")
         (r/"app/ace_worker.py").write_text(FAKE,encoding="utf8")
         (r/"ace.json").write_text("{}")
         (r/"settings.json").write_text(json.dumps(dict(idle_seconds=1.25,manager_idle_seconds=1.8,
@@ -65,7 +66,7 @@ class _Fixture(unittest.TestCase):
         cls.tmp.cleanup()
     def cli(self,*args,fail=False):
         r=subprocess.run([sys.executable,"-I","-X","utf8",str(self.root/"app/cuelody.py"),*args],
-            cwd=self.w,capture_output=True,timeout=25)
+            cwd=self.w,env=dict(os.environ,CUELODY_LANG="ja"),capture_output=True,timeout=25)
         self.assertEqual(bool(r.returncode),fail,(args,r.stdout.decode("utf8","replace"),r.stderr.decode("utf8","replace")))
         return json.loads(r.stdout)
     def logs(self):return (self.root/"events").read_text()
@@ -122,9 +123,18 @@ class Runtime(_Fixture):
         kept=json.loads((Path(c["output_dir"])/"manifest.json").read_text("utf8"))
         self.assertEqual(kept["options"]["seed"],0)
         self.assertNotIn("difficulties",kept["options"])
+    def test_language_is_per_job(self):
+        # One resident manager, different clients. The language must not change deduplication.
+        for lang, text in (("en", "Status ·"), ("zh-CN", "状态"), ("zh-TW", "狀態"), ("ja", "状態")):
+            args = ("inspect", "曲.wav", "--request-id", "inspect-"+lang, "--wait")
+            row = self.cli("--lang", lang, *args)
+            self.assertIn(text, Path(row["report"]).read_text("utf8"))
+            retry = self.cli("--lang", "en", *args)
+            self.assertEqual(row["job_id"], retry["job_id"])
+
     def test_04_removed_modes(self):
         for args in (("chart","曲.wav"),("pipeline","new"),("edit","曲.wav","音量を下げて"),("music","new","--hold-ratio","0")):
-            r=subprocess.run([sys.executable,"-I","-X","utf8",str(self.root/"app/cuelody.py"),*args],cwd=self.w,capture_output=True,timeout=25)
+            r=subprocess.run([sys.executable,"-I","-X","utf8",str(self.root/"app/cuelody.py"),*args],cwd=self.w,env=dict(os.environ,CUELODY_LANG="ja"),capture_output=True,timeout=25)
             self.assertEqual(r.returncode,2)
     def test_05_running_cancel(self):
         a=self.cli("music","slow")

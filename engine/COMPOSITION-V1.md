@@ -1,3 +1,5 @@
+[English](COMPOSITION-V1.en.md) · [日本語](COMPOSITION-V1.md) · [简体中文](COMPOSITION-V1.zh-CN.md) · [繁體中文](COMPOSITION-V1.zh-TW.md)
+
 # Cuelody 作曲入力仕様 v1
 
 ここでは確定済みの指示、ABC 楽譜、打点などを明示する従来の入力を扱います。通常の新曲には [作曲設計 v2](COMPOSITION-IF.md) を使います。`options.design` と詳細入力は併用しません。構成を変えるときは `structure` の該当行を直し、影響する演奏と音声化の指示を見直します。v1 はこの入力仕様の版です。送信するキーや .aim の版は増えません。

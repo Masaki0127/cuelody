@@ -56,6 +56,7 @@ class HelpTests(unittest.TestCase):
                         self.assertTrue(data["schedule"] and data["ditSchedule"])
             self.assertFalse(list(Path(ws).iterdir()))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_request_language_in_skills_and_help(self):
         source = (SKILLS/"cuelody-compose/SKILL.md").read_text("utf8")
         self.assertIn("作曲リクエストの JSON は英語で作成する", source)
@@ -74,6 +75,7 @@ class HelpTests(unittest.TestCase):
                 self.assertTrue(examples)
                 self.assertTrue(all(s.startswith("$"+name+" ") for s in examples))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_composition_labels(self):
         labels=["曲全体に指示を出す","曲の途中で指示を切り替える","楽器ごとに曲の途中で指示を切り替える"]
         headings=[line[4:] for line in cuelody.skill_help("modes").splitlines() if line.startswith("### ")]
@@ -106,9 +108,10 @@ class HelpTests(unittest.TestCase):
             self.assertEqual(e.exception.code,0)
             self.assertFalse(list(Path(tmp).iterdir()))
 
+    @patch.dict("os.environ", CUELODY_LANG="ja")
     def test_mcp_reads_the_same_guide(self):
         async def check(tmp):
-            params=StdioServerParameters(command=sys.executable,args=["-I","-B","-X","utf8",str(cuelody.HERE/"cuelody.py"),"mcp"],cwd=tmp)
+            params=StdioServerParameters(command=sys.executable,args=["-I","-B","-X","utf8",str(cuelody.HERE/"cuelody.py"),"--lang","ja","mcp"],cwd=tmp)
             async with stdio_client(params) as (r,w):
                 async with ClientSession(r,w) as session:
                     await session.initialize()
@@ -118,6 +121,10 @@ class HelpTests(unittest.TestCase):
                         result=await session.call_tool("skill_help",{} if topic is None else {"topic":topic})
                         self.assertFalse(result.isError,result.content)
                         self.assertEqual(result.content[0].text,cuelody.skill_help(topic or "skills"))
+                    for lang in ("en","zh-CN","zh-TW"):
+                        result=await session.call_tool("skill_help",{"topic":"composition","lang":lang})
+                        self.assertFalse(result.isError,result.content)
+                        self.assertEqual(result.content[0].text,cuelody.skill_help("composition",lang))
                     unknown=await session.call_tool("skill_help",{"topic":"no-such-topic"})
                     self.assertTrue(unknown.isError)
         with tempfile.TemporaryDirectory() as tmp:

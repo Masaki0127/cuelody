@@ -1,6 +1,7 @@
+import {locale,tr} from './i18n.ts'
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent as PE,type ReactNode} from 'react'
 import {Activity,AudioLines,Barcode,Drum,Globe,GripVertical,LockKeyhole,MessageSquareText,Piano,ScanLine,SlidersHorizontal,Sparkles,SquaresUnite,Timer} from 'lucide-react'
-import {active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt} from './model.ts'
+import {trackLabel,sectionLabel,active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt,strategyLabels,usesScore} from './model.ts'
 import type {Clip,Span,Track} from './model.ts'
 import {amp,envelope,muted,sources} from './audio.ts'
 import {Btn,sectionColor} from './controls.tsx'
@@ -58,12 +59,12 @@ function TrackLabel({s,track:t}:Props&{track:Track}){
   const drums=t.kind==='drums',color=drums?gold:teal
   const Icon=drums?Drum:t.id==='keys'?Piano:AudioLines
   return <div className={'label trackLabel '+(s.trackId===t.id?'selected':'')} style={tone(color)} onClick={()=>s.selectTrack(t.id)}>
-    <div className="row"><Icon/><strong>{t.name}</strong><span className="grow"/>
-      {(['mute','solo'] as const).map(k=><Btn key={k} className={'ms '+k} tip={t.name+(k==='mute'?'をミュート':'をソロ')} on={!!t[k]}
-        onClick={e=>{e.stopPropagation();s.edit('トラック設定',p=>{p.tracks.find(a=>a.id===t.id)![k]=!t[k]})}}>{k==='mute'?'M':'S'}</Btn>)}
+    <div className="row"><Icon/><strong>{trackLabel(t)}</strong><span className="grow"/>
+      {(['mute','solo'] as const).map(k=><Btn key={k} className={'ms '+k} tip={trackLabel(t)+(k==='mute'?tr("をミュート"):tr("をソロ"))} on={!!t[k]}
+        onClick={e=>{e.stopPropagation();s.edit(tr("トラック設定"),p=>{p.tracks.find(a=>a.id===t.id)![k]=!t[k]})}}>{k==='mute'?'M':'S'}</Btn>)}
     </div>
-    <div className="row"><input type="range" min="-48" max="12" step="0.5" title={t.name+' 音量'} aria-label={t.name+' 音量'} value={t.gain||0}
-      onChange={e=>s.edit('音量調整',p=>{p.tracks.find(a=>a.id===t.id)!.gain=Number(e.target.value)},'gain'+t.id)}/>
+    <div className="row"><input type="range" min="-48" max="12" step="0.5" title={trackLabel(t)+tr(" 音量")} aria-label={trackLabel(t)+tr(" 音量")} value={t.gain||0}
+      onChange={e=>s.edit(tr("音量調整"),p=>{p.tracks.find(a=>a.id===t.id)!.gain=Number(e.target.value)},'gain'+t.id)}/>
       <small>{(t.gain||0)>0?'+':''}{+(t.gain||0).toFixed(1)} dB</small></div>
   </div>
 }
@@ -212,7 +213,7 @@ function LaneRow({s,type,label,track,children,tip,regions}:{s:Studio;type:Lane;l
     if(type==='hits'){
       if(d.id){
         s.hitId=d.id;s.trackId=s.drums!.id;s.kind=kind
-        if(d.moved)s.edit('打点移動',p=>{const h=p.drums.find(h=>h.id===d.id)!;h.time=q;h.kind=kind})
+        if(d.moved)s.edit(tr("打点移動"),p=>{const h=p.drums.find(h=>h.id===d.id)!;h.time=q;h.kind=kind})
         s.focus('drums')
       }else s.addHit(q,kind)
       return
@@ -276,36 +277,36 @@ function PromptLanes({s}:Props){
   const openGlobal=()=>s.showPrompt('global')
   return <>
     <div className="lane globalPrompt">
-      <RowLabel color={teal} onClick={openGlobal}><Globe/>全体プロンプト<small>{p.plan.editedPrompt!=null?'編集済':'全曲'}</small></RowLabel>
+      <RowLabel color={teal} onClick={openGlobal}><Globe/>{tr("全体プロンプト")}<small>{p.plan.editedPrompt!=null?tr("編集済"):tr("全曲")}</small></RowLabel>
       <div className="bed">
         <button className="strip words" data-scope={global?'song':'empty'} aria-pressed={s.tab==='prompt'&&tab==='global'}
-          title={global||'クリックして全体プロンプトを入力'} onClick={openGlobal}>{global||'全体の指示なし'}</button>
+          title={global||tr("クリックして全体プロンプトを入力")} onClick={openGlobal}>{global||tr("全体の指示なし")}</button>
       </div>
     </div>
-    <LaneRow s={s} type="prompts" regions={local.map(row=>row.span)} tip="クリックで区間を選択 ・ ドラッグで範囲選択"
-      label={<RowLabel color={purple} onClick={()=>s.showPrompt('source')}><MessageSquareText/>局所プロンプト<small title={s.track?.name}>{s.track?.name}</small></RowLabel>}>
+    <LaneRow s={s} type="prompts" regions={local.map(row=>row.span)} tip={tr("クリックで区間を選択 ・ ドラッグで範囲選択")}
+      label={<RowLabel color={purple} onClick={()=>s.showPrompt('source')}><MessageSquareText/>{tr("局所プロンプト")}<small title={trackLabel(s.track)}>{trackLabel(s.track)}</small></RowLabel>}>
       {local.map(({span,scope,source,section,sectionCue,partCue,trackCue})=>{
         if(!overlaps(span,view))return null
-        const text=scope==='rest'?'休止':scope==='global'?'全体を参照':scope==='empty'?'局所指定なし':
-          scope==='draft'?'下書き ・ '+(source||'未入力'):scope==='track'?'楽器共通 ・ '+source:source
-        const title=[(section?.name||'')+'  '+time(span.start)+' – '+time(span.end),text,
-          sectionCue&&sectionCue!==source&&'区間全体　'+sectionCue,
-          partCue&&partCue!==source&&'楽器の指示　'+partCue,
-          trackCue&&trackCue!==source&&'楽器共通　'+trackCue].filter(Boolean).join('\n')
+        const text=scope==='rest'?tr("休止"):scope==='global'?tr("全体を参照"):scope==='empty'?tr("局所指定なし"):
+          scope==='draft'?tr("下書き ・ ")+(source||tr("未入力")):scope==='track'?tr("楽器共通 ・ ")+source:source
+        const title=[sectionLabel(section?.name)+'  '+time(span.start)+' – '+time(span.end),text,
+          sectionCue&&sectionCue!==source&&tr("区間全体　")+sectionCue,
+          partCue&&partCue!==source&&tr("楽器の指示　")+partCue,
+          trackCue&&trackCue!==source&&tr("楽器共通　")+trackCue].filter(Boolean).join('\n')
         return <button key={span.start} title={title} className="strip words" data-scope={scope} style={visible(span)}
           aria-pressed={s.tab==='prompt'&&tab==='source'&&overlaps(span,s.range)}
           onClick={()=>s.showPrompt('source',span)}>{text}</button>
       })}
     </LaneRow>
-    {role&&<LaneRow type="generated" s={s} regions={generated} tip="クリックで生成用の指示を編集 ・ ドラッグで範囲選択"
-      label={<RowLabel color={gold}><Sparkles/>{role==='ar'?'AR 演奏':'DiT 音声化'}</RowLabel>}>
-      {!generated.length&&<span className="emptyline">このトラックには指示がありません</span>}
+    {role&&<LaneRow type="generated" s={s} regions={generated} tip={tr("クリックで生成用の指示を編集 ・ ドラッグで範囲選択")}
+      label={<RowLabel color={gold}><Sparkles/>{role==='ar'?tr("AR 演奏"):tr("DiT 音声化")}</RowLabel>}>
+      {!generated.length&&<span className="emptyline">{tr("このトラックには指示がありません")}</span>}
       {generated.map((q,i)=>{
         if(!overlaps(q,view))return null
         const draft=role==='ar'?q.draftAr:q.draftDit
         return <button key={q.id} title={draft??captions[i]} className="strip words" style={visible(q)}
           aria-pressed={overlaps(q,s.range)} onClick={()=>s.showPrompt(role,q)}>
-          {draft!=null?'下書き ・ '+draft:shortPrompt(captions[i]||'未指定',captions)}
+          {draft!=null?tr("下書き ・ ")+draft:shortPrompt(captions[i]||tr("未指定"),captions)}
         </button>
       })}
     </LaneRow>}
@@ -315,16 +316,18 @@ function Lanes({s}:Props){
   const p=s.model,r=s.range,view={start:s.left,end:s.left+s.width},ref=s.method!=='edit'?s.reference:r.start
   const vis=(span:Span)=>overlaps(span,view)
   const strip=(start:number,end:number,text:string,cls:string)=>end>start&&<div className={'strip '+cls} style={place(s,{start,end})}>{text}</div>
-  const modes={ar:'演奏を再生成',dit:'トークン固定 ・ 音声化',edit:'編集範囲'}
+  const strategy=s.method==='ar'?s.takeOptions.strategy:undefined
+  const operation=strategy?strategyLabels()[strategy]:s.method==='dit'?tr("トークン固定 ・ 音声化"):tr("編集範囲")
+  const context=s.method==='dit'||strategy&&usesScore(strategy)?'DiT':tr("履歴参照")
   return <>
-    <LaneRow s={s} type="ruler" label={<RowLabel><Timer/><div>小節<small>秒</small></div></RowLabel>} tip="クリックでシーク ・ ドラッグで範囲選択 ・ Alt でスナップ解除"><Ruler s={s}/></LaneRow>
-    <LaneRow s={s} type="region" label={<RowLabel><ScanLine/>処理範囲</RowLabel>} tip="ドラッグで範囲を変更 ・ 両端は接続部">
-      {strip(0,ref,'固定','fixed')}{strip(ref,r.start,'履歴参照','reference')}
-      {strip(r.start,r.end,modes[s.method]+'  '+len(r).toFixed(2)+' s','range')}
-      {strip(r.end,p.duration,'固定','fixed')}
+    <LaneRow s={s} type="ruler" label={<RowLabel><Timer/><div>{tr("小節")}<small>{tr("秒")}</small></div></RowLabel>} tip={tr("クリックでシーク ・ ドラッグで範囲選択 ・ Alt でスナップ解除")}><Ruler s={s}/></LaneRow>
+    <LaneRow s={s} type="region" label={<RowLabel><ScanLine/>{tr("処理範囲")}</RowLabel>} tip={tr("ドラッグで範囲を変更 ・ 両端は接続部")}>
+      {strip(0,ref,tr("固定"),'fixed')}{strip(ref,r.start,context,'reference')}
+      {strip(r.start,r.end,operation+'  '+len(r).toFixed(2)+' s','range')}
+      {strip(r.end,p.duration,tr("固定"),'fixed')}
       {s.method!=='edit'&&[r.start,r.end-s.fade/1000].map((a,i)=><div key={i} className="join" style={place(s,{start:a,end:a+s.fade/1000})}/>)}
     </LaneRow>
-    {p.tracks.map(t=><LaneRow key={t.id} type="wave" s={s} track={t} label={<TrackLabel s={s} track={t}/>} tip="本体をドラッグして範囲選択 ・ 上辺で移動 ・ 左右端で伸縮 ・ S で分割">
+    {p.tracks.map(t=><LaneRow key={t.id} type="wave" s={s} track={t} label={<TrackLabel s={s} track={t}/>} tip={tr("本体をドラッグして範囲選択 ・ 上辺で移動 ・ 左右端で伸縮 ・ S で分割")}>
       <div className={'waveLayer '+(muted(s.audible,t.id)?'muted':'')} style={tone(t.kind==='drums'?gold:teal)}>
         {s.audible.clips.filter(c=>c.track===t.id&&active(c)&&vis(c)).map(c=>
           <div key={c.id} className={'clipbox '+(s.clipId===c.id?'active ':'')+(c.locked?'locked ':'')+(c.mute?'muted':'')} style={place(s,c)}>
@@ -335,12 +338,12 @@ function Lanes({s}:Props){
         <Wave s={s} track={t}/>
       </div>
     </LaneRow>)}
-    {s.drums&&<LaneRow s={s} type="hits" label={<RowLabel color={gold} onClick={()=>s.selectTrack(s.drums!.id)}><Activity/>打点<small>H / S / K / F</small></RowLabel>} tip="上からハット・スネア・キック・フィル ｜ クリックで追加・選択、ドラッグで移動、右クリックで削除"><Marks s={s}/></LaneRow>}
+    {s.drums&&<LaneRow s={s} type="hits" label={<RowLabel color={gold} onClick={()=>s.selectTrack(s.drums!.id)}><Activity/>{tr("打点")}<small>H / S / K / F</small></RowLabel>} tip={tr("上からハット・スネア・キック・フィル ｜ クリックで追加・選択、ドラッグで移動、右クリックで削除")}><Marks s={s}/></LaneRow>}
     <PromptLanes s={s}/>
-    <LaneRow type="tokens" s={s} label={<RowLabel color={blue} onClick={()=>s.focus('tokens')}><Barcode/>音楽トークン<small>25 Hz</small></RowLabel>} tip="ポインターでコードを表示 ・ ドラッグで範囲を指定">
-      {s.audible.clips.some(c=>active(c)&&c.track===s.trackId&&s.bank.get(c.asset)?.tokens)?<Tokens s={s}/>:<span className="emptyline">トークンなし</span>}
+    <LaneRow type="tokens" s={s} label={<RowLabel color={blue} onClick={()=>s.focus('tokens')}><Barcode/>{tr("音楽トークン")}<small>25 Hz</small></RowLabel>} tip={tr("ポインターでコードを表示 ・ ドラッグで範囲を指定")}>
+      {s.audible.clips.some(c=>active(c)&&c.track===s.trackId&&s.bank.get(c.asset)?.tokens)?<Tokens s={s}/>:<span className="emptyline">{tr("トークンなし")}</span>}
     </LaneRow>
-    <LaneRow type="auto" s={s} label={<RowLabel color="#f29dbd"><SlidersHorizontal/><ParameterSelect s={s} label="オートメーション"/></RowLabel>} tip="クリックで制御点を追加 ・ ドラッグで移動 ・ 右クリックで削除"><Auto s={s}/></LaneRow>
+    <LaneRow type="auto" s={s} label={<RowLabel color="#f29dbd"><SlidersHorizontal/><ParameterSelect s={s} label={tr("オートメーション")}/></RowLabel>} tip={tr("クリックで制御点を追加 ・ ドラッグで移動 ・ 右クリックで削除")}><Auto s={s}/></LaneRow>
   </>
 }
 export function Timeline({s}:Props){
@@ -356,17 +359,17 @@ export function Timeline({s}:Props){
   useEffect(()=>{
     scroll.current?.querySelector('.trackLabel.selected')?.scrollIntoView({block:'nearest'})
   },[p.tracks.length,s.trackId])
-  const rows=useMemo(()=><Lanes s={s}/>,[p,s.bank,s.audible,s.range,s.trackId,s.hitId,s.clipId,s.method,s.zoom,s.offset,s.fade,s.parameter,s.selectedPoint,s.promptTab,s.tab])
+  const rows=useMemo(()=><Lanes s={s}/>,[p,s.bank,s.audible,s.range,s.trackId,s.hitId,s.clipId,s.method,s.preference,s.zoom,s.offset,s.fade,s.parameter,s.selectedPoint,s.promptTab,s.tab,locale])
   const pos=(s.position-s.left)/s.width*100
   const barSize=bar(p)/s.width*100
   return <div className="timeline">
     <div className="lane map" style={{marginRight:gutter}}>
-      <RowLabel><SquaresUnite/>曲の構成<small>{p.sections.length}</small></RowLabel>
+      <RowLabel><SquaresUnite/>{tr("曲の構成")}<small>{p.sections.length}</small></RowLabel>
       <div className="bed">
-        {p.sections.map((q,i)=><button key={q.id} title={q.name+'  '+time(q.start)+' – '+time(q.end)} aria-pressed={q.id===s.sectionId}
+        {p.sections.map((q,i)=><button key={q.id} title={sectionLabel(q.name)+'  '+time(q.start)+' – '+time(q.end)} aria-pressed={q.id===s.sectionId}
           className="section" style={{...tone(sectionColor(i)),left:q.start/p.duration*100+'%',width:len(q)/p.duration*100+'%'}}
           onClick={()=>{s.select(q);if(s.zoom>1)s.magnify(s.zoom,q.start+len(q)*.5)}}>
-          {len(q)/p.duration>.085&&<span>{String(i+1).padStart(2,'0')}</span>}{q.name}
+          {len(q)/p.duration>.085&&<span>{String(i+1).padStart(2,'0')}</span>}{sectionLabel(q.name)}
         </button>)}
         {s.zoom>1&&<div className="viewport" style={{left:s.left/p.duration*100+'%',width:100/s.zoom+'%'}}/>}
         <div className="cursor" style={{left:s.position/p.duration*100+'%'}}/>
@@ -384,6 +387,6 @@ export function Timeline({s}:Props){
         <div className="over front">{pos>=0&&pos<=100&&<div className="cursor" style={{left:pos+'%'}}/>}</div>
       </div>
     </div>
-    {s.zoom>1&&<input type="range" className="pan" min={0} max={p.duration-s.width} step="any" value={s.left} aria-label="タイムラインを横に移動" onChange={e=>{s.offset=Number(e.target.value);s.emit()}}/>}
+    {s.zoom>1&&<input type="range" className="pan" min={0} max={p.duration-s.width} step="any" value={s.left} aria-label={tr("タイムラインを横に移動")} onChange={e=>{s.offset=Number(e.target.value);s.emit()}}/>}
   </div>
 }

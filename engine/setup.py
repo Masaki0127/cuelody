@@ -11,6 +11,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from i18n import tr
 from download import fetch, unpack, uv
 from install import arguments
 from mm_util import install_root
@@ -32,7 +33,7 @@ def environment():
     version = subprocess.check_output([str(python), "-I", "-c", "import platform;print(platform.python_version())"],
                                       text=True).strip()
     if version != PYTHON:
-        raise SystemExit(f"{ENV} は Python {version} です。このフォルダーを移動または削除してから再実行してください")
+        raise SystemExit(tr("{0} は Python {1} です。このフォルダーを移動または削除してから再実行してください", ENV, version))
     subprocess.run([uv(), "pip", "sync", "--python", str(python), "--require-hashes", str(HERE / "manager.lock")],
                    check=True)
     return python
@@ -49,7 +50,7 @@ def ffmpeg():
 
 def main():
     if sys.platform != "win32":
-        raise SystemExit("Cuelody は Windows 専用です")
+        raise SystemExit(tr("Cuelody は Windows 専用です"))
     args = arguments()
     python = ENV / "Scripts/python.exe"
     if not args.unregister:
@@ -60,7 +61,7 @@ def main():
     if done.returncode:
         raise SystemExit(done.returncode)
     if not args.unregister and not (ROOT / "ace.json").is_file():
-        print("\n作曲には ACE Music も必要です。規約を確認して導入してください\n  uv run engine/setup_ace.py")
+        print(tr("\n作曲には ACE Music も必要です。規約を確認して導入してください\n  uv run engine/setup_ace.py"))
 
 
 if __name__ == "__main__":
