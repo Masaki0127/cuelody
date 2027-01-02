@@ -833,5 +833,7 @@
   "参照する .aim または25 Hzの codes.json": "参考用 .aim 或 25 Hz 的 codes.json",
   "音声化の直前部分に新しい演奏を使う": "用新演奏作为 DiT 的前段参考",
   "--style-start と --style-track には --style が必要です": "--style-start 和 --style-track 需要 --style",
-  "--cover-lead と --baseline は併用できません": "--cover-lead 和 --baseline 不能同时使用"
+  "--cover-lead と --baseline は併用できません": "--cover-lead 和 --baseline 不能同时使用",
+  "スタイル参照の設定を確認してください。": "请检查风格参考设置。",
+  "参照する曲が長すぎます。短い範囲を選んでください。": "参考曲目过长，请选择较短的片段。"
 }

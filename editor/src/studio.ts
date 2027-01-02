@@ -1,6 +1,7 @@
-import {tr} from './i18n.ts'
+import {locale,tr} from './i18n.ts'
 import {active,applyProposals,arrange,asset,bar,changeClip,choose,clamp,compositionPrompt,curve,draft,instructions,kinds,mark,normalize,overlaps,point,promptRows,round,scoreState,setContrast,setGlobalPrompt,setLock,songPlan,songRuns,sourceDraft,split,takeRequests,transfer,uid,updatePrompts,valueAt,within} from './model.ts'
-import type {Action,Compose,Job,Library,Method,Param,Project,Request,SectionEdit,Span,Focus,TakeRow} from './model.ts'
+import {takeOptions,usesStyle} from './model.ts'
+import type {Action,Compose,Job,Library,Method,Param,Project,Request,SectionEdit,Span,Focus,TakeRow,Strategy,StyleSource,StyleRange} from './model.ts'
 import {Player,decode,loadBank} from './audio.ts'
 import type {Bank} from './audio.ts'
 type Snapshot={model:Project;label:string;focus:Focus}
@@ -36,7 +37,7 @@ export class Studio {
   get backup(){return this.backupState?tr(this.backupState):''}
   toast=''
   error=''
-  busy?:Action
+  busy?:Action|'pickStyle'
   private planning=false
   song?:{source:Project;plan:ReturnType<typeof songPlan>;preview?:Project;seed:number}
   progress=''
@@ -67,7 +68,9 @@ export class Studio {
   grid=4
   fade=55
   seed=seed()
-  keepScore=true
+  preference:Strategy='cover'
+  styleSource?:StyleSource
+  styleRange?:StyleRange
   preview?:AudioBuffer
   audition?:{group:string;take:string}
   private temp?:Project
@@ -83,11 +86,25 @@ export class Studio {
   get left(){return this.offset}
   get width(){return this.model.duration/this.zoom}
   get snap(){return this.grid?bar(this.model)/this.grid:0}
-  get info(){return this.planning?tr("ACE が指示を作成中"):this.busy?titles()[this.busy]:''}
+  get info(){return this.planning?tr("ACE が指示を作成中"):this.busy==='pickStyle'?tr("スタイル参照を読み込み中"):this.busy?titles()[this.busy]:''}
   get audible(){return this.temp||this.model}
   get canCancel(){return this.busy==='new'||this.busy==='regenerate_song'||this.busy==='regenerate'||this.busy==='add_track'}
   get reference(){return Math.max(0,this.range.start-this.detail.history*bar(this.model))}
-  get score(){return scoreState(this.model,this.trackId,this.range,this.bank)}
+  private scoreCache?:{model:Project;track:string;range:Span;bank:Bank;locale:string;score:ReturnType<typeof scoreState>}
+  get takeOptions(){
+    const cached=this.scoreCache
+    if(!cached||cached.model!==this.model||cached.track!==this.trackId||cached.range!==this.range||cached.bank!==this.bank||cached.locale!==locale)
+      this.scoreCache={model:this.model,track:this.trackId,range:this.range,bank:this.bank,locale,score:scoreState(this.model,this.trackId,this.range,this.bank)}
+    return takeOptions(this.preference,this.scoreCache!.score,this.range.end)
+  }
+  setPassage(part:number,offset=0,frames=500){
+    const src=this.styleSource
+    if(!src?.parts[part])return
+    const total=src.parts[part].frames
+    offset=clamp(Math.round(offset),0,total-1)
+    this.styleRange={id:src.id,part,offset,frames:clamp(Math.round(frames),1,Math.min(500,total-offset))}
+    this.emit()
+  }
   get hasHistory(){
     return this.range.start>0&&this.model.clips.some(c=>active(c)&&c.track===this.trackId&&
       c.start<this.range.start&&c.end>=this.range.start-.04&&asset(this.model,c.asset)?.tokens)
@@ -100,6 +117,7 @@ export class Studio {
     if(this.track?.kind==='drums')return tr("演奏トラックを選択してください")
     if(this.locked)return tr("選択に固定クリップが含まれます")
     if(this.method==='dit'&&!this.usingTokens)return tr("音声化には元のトークンが必要です")
+    if(this.method==='ar'&&usesStyle(this.takeOptions.strategy)&&!this.styleRange)return tr("スタイル参照のファイルを選んでください。")
     for(const row of this.promptRows){
       if((row.needAr||row.needDit)&&!row.source.trim())return tr("元プロンプトを入力してください")
       if((row.lockDit&&!row.dit.trim())||(this.method==='ar'&&row.lockAr&&!row.ar.trim()))
@@ -173,12 +191,18 @@ export class Studio {
       }catch(e){this.fail(tr("自動保存に失敗しました。")+errorText(e))}
     },380)
   }
-  async run(op:Action,detail:Partial<Request>={}):Promise<boolean>{
+  async run(op:Action|'pickStyle',detail:Partial<Request>={}):Promise<boolean>{
     if(this.busy)return false
     const switching=['open','new','import','recovery','recent','pending'].includes(op)
     if(switching&&!await this.allowClose())return false
     this.pause();this.busy=op;this.progress='';this.cancelled=false;this.emit()
     try{
+      if(op==='pickStyle'){
+        const src=await window.music.pickStyle()
+        if(!src)return false
+        this.styleSource=src;this.setPassage(0)
+        return true
+      }
       if(op==='preview'){
         this.preview=await decode(await window.music.preview(this.model))
         this.clearAudition()
@@ -215,7 +239,8 @@ export class Studio {
         this.saved=res.dirty?undefined:p;this.filename=res.filename||''
         this.past=[];this.future=[];this.lastChange=''
         this.model=p;this.preview=undefined;this.clearAudition();this.bank=new Map()
-        this.position=0;this.loop=false;this.zoom=1;this.offset=0;this.promptTab='source';this.keepScore=true
+        this.position=0;this.loop=false;this.zoom=1;this.offset=0;this.promptTab='source'
+        this.preference='cover';this.styleRange=undefined;this.styleSource=undefined;this.scoreCache=undefined
         this.trackId=p.tracks.find(t=>t.kind!=='drums')?.id||p.tracks[0]?.id||''
         this.tab='prompt';this.method='edit';this.hitId='';this.sample='';this.parameter=p.mode==='continuous'?'alpha':'gain';this.selectedPoint=undefined
         const alternate=p.clips.find(c=>active(c)&&c.track===this.trackId&&c.takeGroup&&p.clips.some(x=>x.takeGroup===c.takeGroup&&x.take!==c.take))
@@ -287,7 +312,10 @@ export class Studio {
     const q=this.detail
     const job:Job={track:this.trackId,start:this.range.start,end:this.range.end,method:this.method==='dit'?'dit':'ar',
       seed:Math.trunc(this.seed),ar:this.method==='dit'?q.ar:q.draftAr,dit:q.draftDit,alpha:q.alpha,history:q.history,fade:this.fade/1000}
-    if(job.method==='ar')job.keep_score=this.keepScore&&this.score.available
+    if(job.method==='ar'){
+      job.strategy=this.takeOptions.strategy
+      if(usesStyle(job.strategy))job.style=this.styleRange
+    }
     void this.run('regenerate',{job})
   }
   private commit(p:Project,label:string,key=''){

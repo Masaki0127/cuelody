@@ -1,9 +1,9 @@
 import {tr,locale,setLocale,languages,type Choice} from './i18n.ts'
-import {useEffect,useState,useSyncExternalStore,type ReactNode} from 'react'
+import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Languages,ArrowRight,AudioLines,ChevronDown,CircleHelp,Clock3,Disc3,Download,FileAudio,FilePlus2,FolderOpen,Headphones,History,LoaderCircle,Minus,Music2,Pause,Play,Plus,Redo2,Repeat2,Save,SaveAll,Scan,Settings2,Shuffle,SkipBack,Square,Trash2,Undo2,Volume2,WandSparkles,X} from 'lucide-react'
-import {trackLabel,bar,beatAt,clamp,globalPrompt,instructions,len,round,time} from './model.ts'
-import type {Compose,Instrument,Method,Proposal,Part} from './model.ts'
+import {Languages,ArrowRight,AudioLines,Blend,Check,ChevronDown,CircleHelp,Clock3,Disc3,Download,FileAudio,FilePlus2,FolderOpen,Guitar,Headphones,History,ListMusic,LoaderCircle,Minus,Music2,Palette,Pause,Play,Plus,Redo2,Repeat2,Save,SaveAll,Scan,Settings2,Shuffle,SkipBack,Square,Star,Trash2,Undo2,Volume2,WandSparkles,X} from 'lucide-react'
+import {trackLabel,bar,beatAt,clamp,globalPrompt,instructions,len,round,time,strategyLabels,usesStyle} from './model.ts'
+import type {Compose,Instrument,Method,Proposal,Part,Strategy} from './model.ts'
 import {Btn,Field,Logo,Num,sectionColor} from './controls.tsx'
 import {Inspector,SectionPanel,Takes} from './inspector.tsx'
 import {Timeline} from './timeline.tsx'
@@ -94,19 +94,95 @@ function Transport(){
     </div>
   </div>
 }
+function StyleReference(){
+  const src=s.styleSource,range=s.styleRange,part=range&&src?.parts[range.part]
+  return <div className="row styleReference">
+    <Btn className="outline" tip={tr("スタイル参照のファイルを選択")} onClick={()=>void s.run('pickStyle')}>
+      <FolderOpen/>{src?tr("変更"):tr("参照を選択…")}</Btn>
+    {part&&src&&range?<>
+      <span className="refName" title={src.file}>{src.file}</span>
+      {src.parts.length>1&&<select aria-label={tr("参照する演奏")} value={range.part} onChange={e=>s.setPassage(Number(e.target.value))}>
+        {src.parts.map((p,i)=><option key={i} value={i}>{p.name} · {time(p.start)}</option>)}
+      </select>}
+      <Field label={tr("開始")}><Num label={tr("参照の開始位置")} min={part.start} max={part.start+(part.frames-1)/25}
+        step={.04} unit={tr("秒")} value={part.start+range.offset/25} onChange={v=>s.setPassage(range.part,(v-part.start)*25,range.frames)}/></Field>
+      <Field label={tr("長さ")}><Num label={tr("参照の長さ")} min={.04} max={Math.min(20,(part.frames-range.offset)/25)}
+        step={.04} unit={tr("秒")} value={range.frames/25} onChange={v=>s.setPassage(range.part,range.offset,v*25)}/></Field>
+      <Btn tip={tr("スタイル参照を解除")} onClick={()=>{s.styleSource=undefined;s.styleRange=undefined;s.emit()}}><X/></Btn>
+    </>:<small>{tr("演奏データ入りの .aim または 25 Hz の JSON（最大20秒）")}</small>}
+  </div>
+}
+function StrategyPicker(){
+  const menu=useRef<HTMLDivElement>(null)
+  const {strategy,available,recommended,reason}=s.takeOptions,labels=strategyLabels()
+  const choices:Record<Strategy,[typeof Guitar,string]>={
+    cover:[Guitar,tr("元の楽譜で曲頭から演奏を作り直し、楽器や雰囲気を変えます。")],
+    cover_style:[Blend,tr("元の楽譜に沿いながら、見本の演奏スタイルを取り入れます。")],
+    score:[ListMusic,tr("曲頭からの演奏も参照し、元のメロディとコードを保ちやすくします。")],
+    free:[WandSparkles,tr("楽譜を使わず、指示と直前の演奏から旋律も作り直します。")],
+    style:[Palette,tr("楽譜を使わず、見本の雰囲気に合わせて演奏を作り直します。")]
+  }
+  return <>
+    <button type="button" className="scoreChoice" value={strategy} popoverTarget="strategyMenu"
+      aria-haspopup="menu" aria-label={tr("再生成の手法")+'　'+labels[strategy]}
+      onKeyDown={e=>{
+        if(e.key===' ')e.stopPropagation()
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.currentTarget.click()}
+      }}>
+      {labels[strategy]}<ChevronDown aria-hidden/>
+    </button>
+    <div popover="auto" role="menu" id="strategyMenu" ref={menu} aria-labelledby="strategyTitle"
+      aria-describedby={reason?'scoreHint':undefined}
+      onToggle={e=>{
+        if(e.newState==='open')e.currentTarget.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus()
+      }}
+      onKeyDown={e=>{
+        e.stopPropagation()
+        if(e.key==='Tab'||e.key==='Escape'){e.currentTarget.hidePopover();return}
+        if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+        e.preventDefault()
+        const rows=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+        const step=e.key==='ArrowDown'?1:-1
+        const index=e.key==='Home'?0:e.key==='End'?rows.length-1:(rows.indexOf(document.activeElement as HTMLButtonElement)+step+rows.length)%rows.length
+        rows[index].focus()
+      }}>
+      <div className="row strategyHeading"><strong id="strategyTitle">{tr("再生成の手法")}</strong>
+        <small>{tr("選択範囲だけを差し替えます")}</small></div>
+      {reason&&<p id="scoreHint">{reason}</p>}
+      {(Object.keys(choices) as Strategy[]).map(id=>{
+        const [Icon,hint]=choices[id]
+        return <button key={id} value={id} type="button" role="menuitemradio" tabIndex={-1}
+          aria-checked={id===strategy} disabled={!available[id]}
+          onClick={()=>{menu.current?.hidePopover();s.preference=id;s.emit()}}>
+          <Icon aria-hidden/>
+          <span>
+            <span className="row"><strong>{labels[id]}</strong>
+              {id===recommended&&<span className="recommendation"><Star aria-hidden/>{tr("おすすめ")}</span>}
+            </span>
+            <small>{hint}</small>
+          </span>
+          {id===strategy&&<Check aria-hidden/>}
+        </button>
+      })}
+    </div>
+  </>
+}
 function Toolbar(){
   const r=s.range,mode:Record<Method,string>={edit:tr("アレンジ編集"),ar:tr("演奏から再生成"),dit:tr("音声化のみ")}
-  return <div className="toolbar row">
+  const options=s.method==='ar'?s.takeOptions:undefined
+  return <><div className="toolbar row">
     <div className="row limits"><Scan/><span>{tr("選択")}</span>
       <Num value={r.start} min={0} max={r.end-.001} unit={tr("秒")} label={tr("選択開始")} onChange={v=>s.select({...r,start:v})}/>
       <span>–</span><Num value={r.end} min={r.start+.001} max={s.model.duration} unit={tr("秒")} label={tr("選択終了")} onChange={v=>s.select({...r,end:v})}/>
       <small>{+(len(r)/bar(s.model)).toFixed(2)}{tr(" 小節")}</small>
     </div>
     <span className="grow"/>
-    <div className="seg modes">{(Object.keys(mode) as Method[]).map(m=><Btn tip={mode[m]} key={m} on={s.method===m} onClick={()=>s.mode(m)}>{mode[m]}</Btn>)}</div>
+    <div className="seg modes">{(Object.keys(mode) as Method[]).map(m=><Btn tip={mode[m]} key={m} on={s.method===m}
+      title={m==='dit'?tr("選択範囲の演奏はそのまま使い、音色や響きを作り直します。"):mode[m]} onClick={()=>s.mode(m)}>{mode[m]}</Btn>)}</div>
+    {options&&<StrategyPicker/>}
     {s.method==='edit'?<Btn className="outline action" tip={tr("再生位置で波形を分割  S")} disabled={!s.clip||s.clip.locked} onClick={()=>s.split()}><AudioLines/>{tr("波形を分割")}</Btn>:
       <Btn className="primary action" tip={s.disabledReason||tr("ACE Music v1 Flash で実行")} disabled={!!s.disabledReason} onClick={()=>s.regenerate()}><WandSparkles/>{s.method==='ar'?tr("再生成"):tr("音声化")}</Btn>}
-  </div>
+  </div>{options&&usesStyle(options.strategy)&&<div className="takeDetails row"><StyleReference/></div>}</>
 }
 function Footer(){
   const p=s.model

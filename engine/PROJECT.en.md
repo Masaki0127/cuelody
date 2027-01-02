@@ -71,9 +71,15 @@ cuelody inspect .\take-B.aim --wait
 
 `score`, `scoreStart` and `scoreDuration` are optional source fields. `keepScore`, `arContextTokens`, `contextTokens` and `followingTokens` record the contexts used. Align `takeGroup`, `take` and `active` across clips and prompts. Preserve `ar`, `dit`, `lockAr` and `lockDit` per take. The corresponding `draft` fields hold unapplied changes. With a lead-in, `start` remains the target and `switchAt` records the switch.
 
-## Experimental comparison
+## Editor retake methods
 
-For your own scored material, the separate comparison script can test a baseline, a new performance from the start of the score and a style reference. Run it from the checkout with the Radeon runtime. Only the selected tokens are adopted. The ordinary Editor does not automatically select this experiment.
+The Editor sends `strategy` for AR retakes. The default is `cover` when a score is usable and the selection ends within 600 seconds. This plays the full score from the beginning through the end of the selection and keeps only the selected performance. Use `score` for the original performance prefix or `free` for recent history without a score. If present, `keep_score` must agree with the method. Omitting the strategy preserves existing CLI behavior.
+
+`cover_style` adds a reference to a cover. `style` adds one to a standard retake. The Editor reads a separate .aim or 25 Hz JSON and passes `style.start` in seconds and `style.codes` with 1–500 tokens to AR. History records `strategy` and, where applicable, the generated frame count `arGenerated`, reference time `styleStart`, frame count `styleTokens` and digest `styleHash`. It omits reference paths and reference tokens.
+
+## Compare from the command line
+
+Use your own scored material and the Radeon environment. The script shares the Editor's cover implementation. Compare the original performance prefix (`--baseline`), a cover and a cover with a style reference. Only the selection changes.
 
 ~~~powershell
 $python = "$env:LOCALAPPDATA\Cuelody\env\Scripts\python.exe"

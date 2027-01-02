@@ -34,7 +34,21 @@ Natural endings allow time for decay and up to two retries of the ending. Turn t
 
 The song prompt describes the whole piece. Local prompts describe particular sections or instruments. Select a prompt to view the full text. Editing the global draft keeps local instructions. Review the affected tracks before regenerating a whole song. Locked clips, rests, gaps, muted performances, hits and overdubs are preserved. A prompt lock protects text. A clip lock protects audio.
 
-Select a track and a range. **Regenerate performance** creates new performance tokens. Enable **Keep melody and chords** to give ACE the full score and performance history from the beginning. It starts enabled when the score covers the selection at its original position, the preceding tokens are continuous and the initial meter and BPM match. A previous take may supply the score. The panel explains unavailable scores. The result still needs listening.
+### Choose a retake method
+
+Select a track and range, then click **Regenerate performance**. Click the method name next to **Regenerate** to compare all five methods and their descriptions. A gold star marks the recommended method for this range. A check marks your current choice. Select a method or press Esc to cancel. The Editor remembers your choice until you open another project or reopen the song.
+
+| Method | When to use it |
+|---|---|
+| Cover (default) | Change the instruments or mood. ACE plays the original score from the beginning through the selection and keeps only the selected part. Later edits take longer. |
+| Cover + style reference | Play a cover with a sample performance as a style guide. |
+| Score + original performance | Stay close to the melody and chords using the score and the original performance up to the selection. |
+| Standard retake | Change the melody with a prompt and recent performance context, without a score. |
+| Style reference | Guide a standard retake with a sample performance. |
+
+For either style method, click **Choose reference…** and open your own `.aim` with performance tokens or a 25 Hz token JSON file. Choose a passage if more than one is available. Set its start and duration in 0.04 s steps, up to 20 s. The sample audio stays out of the mix. WAV encoding is unavailable. Select the reference again after reopening the project.
+
+A score must cover the selection on the same track at its original position and speed. Tokens must be continuous from the beginning. The initial meter and BPM must match. Previous takes can supply the score. Without a usable score, the default is **Standard retake**. For selections ending after 600 s with a score, the default is **Score + original performance**. The Editor explains unavailable choices. Listen to the takes to check the result.
 
 Choose **Render audio only** for timbre changes with fixed tokens. Both methods can render up to 10.24 s of following tokens for context, then discard that extra sound. Use the headphones to audition takes before adopting one. Selecting a take restores its prompts and locks. Review seeds and settings in history.
 

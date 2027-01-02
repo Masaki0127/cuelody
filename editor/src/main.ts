@@ -5,8 +5,8 @@ import {spawn} from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import {createInterface} from 'node:readline'
-import type {Project,Request,Library,Loaded,Compose,Proposal,Job,Focus,Instrument,TakePlan} from './model.ts'
-import {normalize} from './model.ts'
+import type {Project,Request,Library,Loaded,Compose,Proposal,Job,Focus,Instrument,TakePlan,StyleSource} from './model.ts'
+import {normalize,strategyLabels,usesScore,usesStyle} from './model.ts'
 
 const NAME='Cuelody'
 app.setName(NAME)
@@ -48,7 +48,8 @@ function atomic(file:string,value:unknown){
   fs.renameSync(tmp,file)
 }
 function log(s:string){fs.appendFileSync(path.join(profile,'bridge.log'),new Date().toISOString()+' '+s+'\n')}
-type Work={dir:string; folder:string; path?:string; rendered?:string; media:Map<string,{wav:string;tokens?:string}>}
+type Passage={name:string;start:number;codes:number[]}
+type Work={dir:string; folder:string; path?:string; rendered?:string; media:Map<string,{wav:string;tokens?:string}>;style?:{id:string;passages:Passage[]}}
 let current:Work|undefined,win:BrowserWindow
 let working=false,cancellable='',quit=false
 let pending=getArg(process.argv)
@@ -125,7 +126,7 @@ function library():Library{
   return info
 }
 function push(event:string,text?:string){if(!win.isDestroyed())win.webContents.send('music:event',event,text)}
-type Result={ok:boolean;instructions?:Proposal[];model?:Project;path?:string;error?:string;state?:string;review?:string[]}
+type Result={ok:boolean;instructions?:Proposal[];model?:Project;path?:string;error?:string;state?:string;review?:string[];passages?:Passage[]}
 async function invoke(s:Work,input:Record<string,unknown>):Promise<Result>{
   if(!bridge||!fs.existsSync(python))throw Error(tr("Cuelody のエンジンが見つかりません。docs/SETUP.md の手順で導入してください。"))
   const req=path.join(s.dir,randomUUID()+'.json')
@@ -176,12 +177,39 @@ function compose(o:Compose){
     ...(table?{structure}:{duration:o.duration}),instructions:o.instructions,instruments:o.instruments,
     drum_mode:o.drum_mode,keyscale:o.keyscale,ending_mode:o.ending_mode??'natural'}
 }
-function regen(j:Job){
-  const {track,start,end,method,seed,ar,dit,history,alpha,fade,keep_score}=j
+async function pickStyle():Promise<StyleSource|null>{
+  if(!current||working)throw Error(tr("スタイル参照を読み込めません。"))
+  const session=work()
+  working=true
+  try{
+    const result=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[
+      {name:tr("演奏データ（.aim または 25 Hz の JSON）"),extensions:[projectExtension,'json']}]})
+    if(result.canceled)return null
+    const file=result.filePaths[0]
+    if(!isProject(file)&&path.extname(file).toLowerCase()!=='.json')throw Error(tr("演奏データ（.aim または 25 Hz の JSON）"))
+    const {passages}=await invoke(session,{op:'style_source',path:file})
+    if(!passages?.length)throw Error(tr("スタイル参照を読み込めません。"))
+    // Keep the validated snapshot in this session. The renderer can request only a slice.
+    const id=randomUUID()
+    current.style={id,passages}
+    return {id,file:path.basename(file),parts:passages.map(({name,start,codes})=>({name,start,frames:codes.length}))}
+  }finally{working=false;dispose(session)}
+}
+function regen(s:Work,j:Job){
+  const {track,start,end,method,seed,ar,dit,history,alpha,fade,strategy,style}=j
   if(!['ar','dit'].includes(method)||![start,end,seed,history,alpha,fade].every(Number.isFinite)||
-    (keep_score!==undefined&&typeof keep_score!=='boolean')||
+    (method==='ar'?typeof strategy!=='string'||!Object.hasOwn(strategyLabels(),strategy):strategy!==undefined)||
+    (style!==undefined)!==!!(strategy&&usesStyle(strategy))||
     ![track,ar,dit].every(s=>typeof s==='string'))throw Error(tr("生成条件が不正です。"))
-  return {track,start,end,method,seed,ar,dit,history,alpha,fade,keep_score}
+  const req={track,start,end,method,seed,ar,dit,history,alpha,fade,strategy,keep_score:strategy&&usesScore(strategy)}
+  if(style===undefined)return req
+  const ref=s.style
+  if(!ref||style?.id!==ref.id||![style.part,style.offset,style.frames].every(Number.isInteger))
+    throw Error(tr("スタイル参照の設定を確認してください。"))
+  const part=ref.passages[style.part]
+  if(!part||style.offset<0||style.frames<1||style.frames>500||style.offset+style.frames>part.codes.length)
+    throw Error(tr("スタイル参照の設定を確認してください。"))
+  return {...req,style:{start:part.start+style.offset/25,codes:part.codes.slice(style.offset,style.offset+style.frames)}}
 }
 const filter=(wav:boolean)=>wav?{name:tr("WAV オーディオ"),extensions:['wav']}:{name:NAME+tr(" プロジェクト"),extensions:[projectExtension]}
 async function run(r:Request):Promise<Loaded|null>{
@@ -227,7 +255,7 @@ async function run(r:Request):Promise<Loaded|null>{
     if(!current)throw Error(tr("先に楽曲を開いてください。"))
     const model=checked(current,r.model)
     if(r.op==='regenerate'||r.op==='regenerate_song'||r.op==='add_track'){
-      const request=r.op==='regenerate'?regen(r.job!):r.op==='regenerate_song'?{runs:r.runs}:{instrument:r.instrument}
+      const request=r.op==='regenerate'?regen(current,r.job!):r.op==='regenerate_song'?{runs:r.runs}:{instrument:r.instrument}
       const res=await invoke(current,{op:r.op,model,...request})
       const next=normalize(res.model!)
       allow(current,next)
@@ -257,6 +285,7 @@ function register(){
     return fn(...args)
   })
   handle('language',language)
+  handle('pickStyle',pickStyle)
   handle('run',run);handle('media',media);handle('library',library);handle('autosave',autosave)
   handle('propose',async (o:Compose,rethink:boolean,manual=false,layer?:{model:Project}&({instrument:Instrument}|{take:TakePlan}))=>{
     if(working)throw Error(tr("別の処理が実行中です。"))

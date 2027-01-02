@@ -1,7 +1,7 @@
 import {locale,tr} from './i18n.ts'
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent as PE,type ReactNode} from 'react'
 import {Activity,AudioLines,Barcode,Drum,Globe,GripVertical,LockKeyhole,MessageSquareText,Piano,ScanLine,SlidersHorizontal,Sparkles,SquaresUnite,Timer} from 'lucide-react'
-import {trackLabel,active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt} from './model.ts'
+import {trackLabel,active,bar,clamp,globalPrompt,isPromptActive,kinds,len,localPrompts,net,overlaps,params,round,sourceAt,time,valueAt,within,tokenRatio,shortPrompt,strategyLabels,usesScore} from './model.ts'
 import type {Clip,Span,Track} from './model.ts'
 import {amp,envelope,muted,sources} from './audio.ts'
 import {Btn,sectionColor} from './controls.tsx'
@@ -316,12 +316,14 @@ function Lanes({s}:Props){
   const p=s.model,r=s.range,view={start:s.left,end:s.left+s.width},ref=s.method!=='edit'?s.reference:r.start
   const vis=(span:Span)=>overlaps(span,view)
   const strip=(start:number,end:number,text:string,cls:string)=>end>start&&<div className={'strip '+cls} style={place(s,{start,end})}>{text}</div>
-  const modes={ar:tr("演奏を再生成"),dit:tr("トークン固定 ・ 音声化"),edit:tr("編集範囲")}
+  const strategy=s.method==='ar'?s.takeOptions.strategy:undefined
+  const operation=strategy?strategyLabels()[strategy]:s.method==='dit'?tr("トークン固定 ・ 音声化"):tr("編集範囲")
+  const context=s.method==='dit'||strategy&&usesScore(strategy)?'DiT':tr("履歴参照")
   return <>
     <LaneRow s={s} type="ruler" label={<RowLabel><Timer/><div>{tr("小節")}<small>{tr("秒")}</small></div></RowLabel>} tip={tr("クリックでシーク ・ ドラッグで範囲選択 ・ Alt でスナップ解除")}><Ruler s={s}/></LaneRow>
     <LaneRow s={s} type="region" label={<RowLabel><ScanLine/>{tr("処理範囲")}</RowLabel>} tip={tr("ドラッグで範囲を変更 ・ 両端は接続部")}>
-      {strip(0,ref,tr("固定"),'fixed')}{strip(ref,r.start,tr("履歴参照"),'reference')}
-      {strip(r.start,r.end,modes[s.method]+'  '+len(r).toFixed(2)+' s','range')}
+      {strip(0,ref,tr("固定"),'fixed')}{strip(ref,r.start,context,'reference')}
+      {strip(r.start,r.end,operation+'  '+len(r).toFixed(2)+' s','range')}
       {strip(r.end,p.duration,tr("固定"),'fixed')}
       {s.method!=='edit'&&[r.start,r.end-s.fade/1000].map((a,i)=><div key={i} className="join" style={place(s,{start:a,end:a+s.fade/1000})}/>)}
     </LaneRow>
@@ -357,7 +359,7 @@ export function Timeline({s}:Props){
   useEffect(()=>{
     scroll.current?.querySelector('.trackLabel.selected')?.scrollIntoView({block:'nearest'})
   },[p.tracks.length,s.trackId])
-  const rows=useMemo(()=><Lanes s={s}/>,[p,s.bank,s.audible,s.range,s.trackId,s.hitId,s.clipId,s.method,s.zoom,s.offset,s.fade,s.parameter,s.selectedPoint,s.promptTab,s.tab,locale])
+  const rows=useMemo(()=><Lanes s={s}/>,[p,s.bank,s.audible,s.range,s.trackId,s.hitId,s.clipId,s.method,s.preference,s.zoom,s.offset,s.fade,s.parameter,s.selectedPoint,s.promptTab,s.tab,locale])
   const pos=(s.position-s.left)/s.width*100
   const barSize=bar(p)/s.width*100
   return <div className="timeline">

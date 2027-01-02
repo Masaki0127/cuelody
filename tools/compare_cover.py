@@ -1,7 +1,7 @@
 """Compare a scored retake with a new arrangement of the same score (Radeon).
 
-Run with the Cuelody management Python. The inputs are read-only. The normal
-Editor and queue never select these experimental arrangements automatically.
+Run with the Cuelody management Python. The inputs are read-only. The Editor
+shares the cover implementation. The experimental lead-in is specific to this tool.
 """
 from pathlib import Path
 import hashlib
@@ -40,28 +40,22 @@ def passage(source, start, track, folder):
 
 def cover_request(req, style=None):
     """Start a new performance from bar one. Keep the original full score and plan."""
-    require(req["score"] and "planDuration" in req, tr("カバーに使える楽譜が必要です"))
     require(len(req["schedule"]) == 1 and not any(req["weights"]),
             tr("比較には演奏の指示が1つで、α が 0 の範囲を選んでください"))
-    stop = round(req["start"] * 25) + req["length"]
-    require(stop <= 15000, tr("曲の頭から選択範囲の終わりまでを600秒以内にしてください"))
-    ar = {k: req[k] for k in ("ar", "seed", "bpm", "meter", "key", "score", "planDuration")}
-    ar.update(past=[], length=stop, duration=stop / 25, weights=[])
-    if style is not None:
-        ar["styleCodes"] = style
-    return ar
+    return takes.cover_request(req, style)
 
 
 def cover_slice(req, fresh, cover_lead):
     """Keep the edit on its original clock. Only the optional lead-in changes for DiT."""
     n, lead = req["length"], len(req["past"])
-    require(len(fresh) == round(req["start"] * 25) + n, tr("カバーの演奏が不足しています"))
+    codes = takes.cover_codes(req, fresh)
     if cover_lead:
         require(0 < lead <= len(fresh) - n, tr("カバーの直前に参照できる演奏がありません"))
         # Keep window boundaries and the suffix identical, including the 16-frame redraw.
         schedule = [dict(row, dit=req["dit"]) if row["index"] < lead else row for row in req["ditSchedule"]]
         req = dict(req, past=fresh[-n-lead:-n], context=[], ditSchedule=schedule)
-    return req, req["past"] + fresh[-n:]
+        codes = req["past"] + fresh[-n:]
+    return req, codes
 
 
 def compare(source, output, request, *, cover, style=None, cover_lead=False, notify=print):

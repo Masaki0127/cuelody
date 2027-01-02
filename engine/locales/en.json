@@ -833,5 +833,7 @@
   "参照する .aim または25 Hzの codes.json": "Reference .aim or 25 Hz codes.json",
   "音声化の直前部分に新しい演奏を使う": "Use the new arrangement for the DiT lead-in",
   "--style-start と --style-track には --style が必要です": "--style-start and --style-track require --style",
-  "--cover-lead と --baseline は併用できません": "--cover-lead cannot be used with --baseline"
+  "--cover-lead と --baseline は併用できません": "--cover-lead cannot be used with --baseline",
+  "スタイル参照の設定を確認してください。": "Check the style reference settings.",
+  "参照する曲が長すぎます。短い範囲を選んでください。": "The reference is too long. Choose a shorter passage."
 }

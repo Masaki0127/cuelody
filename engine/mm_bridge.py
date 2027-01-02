@@ -125,13 +125,22 @@ def worker(stage,folder,q,notify,*,poll=None):
 
 def generate_take(model,folder,q,notify):
     req=mm_takes.prepare(model,folder,q,include_following=True)
+    cover=req.get("strategy") in mm_takes.COVERS
+    style=q["style"]["codes"] if "style" in q else None
+    ar=req
+    if cover:ar=mm_takes.cover_request(req,style)
+    elif style:ar=dict(req,styleCodes=style)
     with tempfile.TemporaryDirectory(prefix="mmake-take-") as td:
         stage=Path(td)
-        mmake.write_json(stage/"request.json",req)
+        mmake.write_json(stage/"request.json",ar)
         with exclusive(q,notify):
             if req["method"]=="ar":worker("ar",stage,q,notify)
             else:mmake.write_json(stage/"codes.json",dict(rate=25,codes=req["past"]+req["frozen"]))
             cancellation(q)
+            if cover:
+                codes=mm_takes.cover_codes(req,mmake.read_codes(stage/"codes.json"))
+                mmake.write_json(stage/"codes.json",dict(rate=25,codes=codes))
+            if ar is not req:mmake.write_json(stage/"request.json",req)
             worker("dit",stage,q,notify)
         cancellation(q)
         return mm_takes.accept(model,folder,req,stage)
@@ -232,6 +241,8 @@ def execute(q,notify=progress):
     folder=Path(q["folder"]).resolve()
     folder.mkdir(exist_ok=True,parents=True)
     result=dict(ok=True,folder=folder)
+    if op=="style_source":
+        return dict(ok=True,passages=mm_takes.style_source(path,folder))
     if op=="propose":
         import composition,mm_plan
         def run(stage):

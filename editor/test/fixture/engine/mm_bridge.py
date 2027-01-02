@@ -11,7 +11,7 @@ import mm_takes
 
 def run(req):
     op = req["op"]
-    if op in ("open","save"):
+    if op in ("open","save","style_source"):
         return mm_bridge.execute(req)
     if op=="propose" and "take" in req:
         from contextlib import nullcontext
@@ -76,11 +76,19 @@ def run(req):
         assert job["length"] > 0 and job["ar"] and job["dit"]
         if req["method"]=="ar":
             assert type(req["keep_score"]) is bool
+            assert req["keep_score"]==(req["strategy"] in ("score","cover","cover_style"))
+            assert job["strategy"]==req["strategy"]
+            if req["strategy"] in mm_takes.STYLED:
+                assert req["style"]==dict(start=2,codes=list(range(50,125)))
+            else:assert "style" not in req
             if req["keep_score"]:
                 assert job["score"] and job["planDuration"]==43.2
-                assert len(job["arContext"]+job["past"])==round(req["start"]*25)
+                if req["strategy"] in mm_takes.COVERS:
+                    assert "arContext" not in job
+                    assert mm_takes.cover_request(job)["length"]==round(req["end"]*25)
+                else:assert len(job["arContext"]+job["past"])==round(req["start"]*25)
             else:assert not job["score"]
-        else:assert "keep_score" not in req
+        else:assert not ({"keep_score","style","strategy"} & req.keys())
         item=job["applied"][0]
         if req["model"]["plan"].get("editedPrompt"):
             assert item["songAr"]==item["songDit"]==req["model"]["plan"]["editedPrompt"]
@@ -93,7 +101,7 @@ def run(req):
             assert item["ar"]==item["aiAr"] and item["dit"]==item["aiDit"]
         if job["method"] == "dit":
             assert len(job["frozen"]) == job["length"]
-        mm_bridge.progress("PREPARED " + job["method"] + " " + str(job["length"]))
+        mm_bridge.progress("PREPARED " + job["method"] + " " + job.get("strategy","") + " " + str(job["length"]))
     else:
         options = req["options"]
         assert options["prompt"] in ("local test","Instrumental artcore with lyrical grand piano and deep bass, no vocals.")

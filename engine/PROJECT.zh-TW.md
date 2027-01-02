@@ -71,9 +71,15 @@ cuelody inspect .\take-B.aim --wait
 
 `score`、`scoreStart`、`scoreDuration` 是可選素材欄位。`keepScore`、`arContextTokens`、`contextTokens`、`followingTokens` 記錄實際參考。片段與提示詞的 `takeGroup`、`take`、`active` 要一致。各版本保留 `ar`、`dit`、`lockAr` 和 `lockDit`。對應的 `draft` 欄位儲存未應用修改。提前指示時，`start` 仍為目標，`switchAt` 記錄切換時間。
 
-## 實驗性比較
+## 編輯器的重新產生方式
 
-對於自己有權使用的樂譜素材，可用獨立指令碼比較基準方式、從曲首按樂譜重新演奏以及風格參考。請在有 Radeon 執行環境的倉庫根目錄執行。僅採用選區內的令牌。常規編輯器不會自動啟用該實驗。
+編輯器重新生成演奏時會指定 `strategy`。有可用樂譜且選取範圍在 600 秒內結束時，預設選擇 `cover`。從曲首依原譜演奏到選取範圍結束，只採用選取的部分。`score` 參考曲首至選取範圍前的原演奏，`free` 使用前段演奏但不使用樂譜。如指定 `keep_score`，其值須與方式一致。省略方式時，原有 CLI 行為不變。
+
+`cover_style` 為翻奏加入風格參考，`style` 為一般重新產生加入風格參考。編輯器單獨讀取 .aim 或 25 Hz JSON，以 `style.start`（秒）和 `style.codes`（1 至 500 個令牌）傳給 AR。歷史記錄儲存 `strategy`，並視需要記錄產生總幀數 `arGenerated`、參考起點 `styleStart`、幀數 `styleTokens` 和摘要 `styleHash`。參考路徑和參考令牌不會寫入專案。
+
+## 用命令列比較
+
+在 Radeon 環境下用自己的樂譜素材比較原演奏參考（`--baseline`）、翻奏和帶風格參考的翻奏。此指令碼與編輯器共用翻奏邏輯，只替換選取範圍。
 
 ~~~powershell
 $python = "$env:LOCALAPPDATA\Cuelody\env\Scripts\python.exe"

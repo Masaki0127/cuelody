@@ -149,12 +149,77 @@ def following_codes(m,folder,track,start,limit=mm_windows.CONTEXT):
     first=assets[rows[0]["asset"]]
     return parts,_tones(rows,prompts,first.get("dit") or first.get("prompt"))
 
+COVERS=("cover","cover_style")
+STYLED=("style","cover_style")
+
+def style_source(path,folder):
+    """Snapshot continuous passages of the selected takes, in the original token clock."""
+    if path.suffix.lower()==".json":
+        return [dict(name="",start=0,codes=mmake.read_codes(path))]
+    require(path.suffix.lower()==".aim",tr("参照には .aim または 25 Hz のトークン JSON を指定してください"))
+    model=mmake.open_project(path,folder)
+    assets={a["id"]:a for a in model["assets"]}
+    parts=[]
+    total=0
+    for track in model["tracks"]:
+        if track.get("kind")=="drums":continue
+        last=None
+        for clip in sorted((c for c in model["clips"] if c["track"]==track["id"] and active(c)),
+                           key=lambda c:c["start"]):
+            asset=assets[clip["asset"]]
+            if not asset.get("tokens"):
+                last=None
+                continue
+            start=clip["start"]
+            codes,i,stop=_code_slice(folder,asset,clip,start,clip["end"])
+            values=codes[i:round(stop)]
+            if not values:continue
+            total+=len(values)
+            require(total<=1500000,tr("参照する曲が長すぎます。短い範囲を選んでください。"))
+            if last is None or abs(last-start)>.0001:
+                parts.append(dict(name=str(track.get("name") or track["id"]),start=start,codes=[]))
+            parts[-1]["codes"].extend(values)
+            last=clip["end"] if abs(clip["end"]-start-len(values)/25)<.04 else None
+    require(parts,tr("参照範囲に演奏がありません"))
+    return parts
+
+def cover_request(req,style=None):
+    """AR starts at frame zero. Later changes and contrast stay on the selection's clock."""
+    require(req["score"] and "planDuration" in req,tr("カバーに使える楽譜が必要です"))
+    offset=round(req["start"]*25)
+    stop=offset+req["length"]
+    require(stop<=15000,tr("曲の頭から選択範囲の終わりまでを600秒以内にしてください"))
+    ar={k:req[k] for k in ("ar","seed","bpm","meter","key","score","planDuration","previous")}
+    schedule=[dict(row,index=row["index"]+offset if i else 0) for i,row in enumerate(req["schedule"])]
+    ar.update(past=[],length=stop,duration=stop/25,schedule=schedule,weights=[0.]*offset+req["weights"])
+    if style is not None:ar["styleCodes"]=style
+    return ar
+
+def cover_codes(req,fresh):
+    """Only the new selection enters DiT. Its lead-in still comes from the active take."""
+    n=req["length"]
+    require(len(fresh)==round(req["start"]*25)+n,tr("カバーの演奏が不足しています"))
+    return req["past"]+fresh[-n:]
+
 def prepare(m,folder,q,*,include_following=False):
     mmake.check_model(m)
     start,end,track,method=q["start"],q["end"],q["track"],q["method"]
     require(method in ("ar","dit"),tr("再生成方法を確認してください"))
     require("keep_score" not in q or type(q["keep_score"]) is bool,tr("keep_score は真偽値です"))
     require(not q.get("keep_score") or method=="ar",tr("楽譜は「演奏から再生成」で使用できます。"))
+    strategy=q.get("strategy")
+    keep_score=q.get("keep_score")
+    if "strategy" in q:
+        require(method=="ar" and strategy in (*COVERS,"score","free","style"),tr("再生成方法を確認してください"))
+        uses_score=strategy in (*COVERS,"score")
+        require(keep_score is None or keep_score==uses_score,tr("再生成方法を確認してください"))
+        keep_score=uses_score
+    require(("style" in q)==(strategy in STYLED),tr("スタイル参照の設定を確認してください。"))
+    if strategy in STYLED:
+        style=q["style"]
+        require(isinstance(style,dict) and mmake.number(style.get("start")) and style["start"]>=0 and
+                isinstance(style.get("codes"),list) and 1<=len(style["codes"])<=500 and
+                all(type(v) is int and 0<=v<32768 for v in style["codes"]),tr("スタイル参照は最大20秒の演奏トークンです"))
     require(mmake.number(start) and mmake.number(end) and 0<=start<end<=m["duration"]+.00001 and
              .07999<=end-start<=600,tr("再生成は0.08〜600秒の範囲です"))
     t=next((t for t in m["tracks"] if t["id"]==track),None)
@@ -254,15 +319,23 @@ def prepare(m,folder,q,*,include_following=False):
     score=""
     key=m.get("key") or "C major"
     extra={}
-    if q.get("keep_score"):
+    if strategy:extra["strategy"]=strategy
+    if strategy in STYLED:
+        extra.update(styleStart=style["start"],styleTokens=len(style["codes"]),
+                     styleHash=hashlib.sha256(np.asarray(style["codes"],"<i4").tobytes()).hexdigest())
+    if keep_score:
         source,reason=score_source(m,folder,track,start,end)
         require(source,reason)
         score,key,prefix=source["score"],source["key"],source["prefix"]
-        # make_codes appends past to arContext. Do not repeat those bars.
-        split=len(prefix)-len(past)
-        require(split>=0 and prefix[split:]==past,tr("曲頭からの演奏と直前の参照が一致しません。"))
-        extra.update(arContext=prefix[:split],planDuration=source["planDuration"])
-    elif "keep_score" not in q and start==0 and abs(end-m["duration"])<.00001:
+        extra["planDuration"]=source["planDuration"]
+        if strategy in COVERS:
+            require(end<=600,tr("曲の頭から選択範囲の終わりまでを600秒以内にしてください"))
+        else:
+            # make_codes appends past to arContext. Do not repeat those bars.
+            split=len(prefix)-len(past)
+            require(split>=0 and prefix[split:]==past,tr("曲頭からの演奏と直前の参照が一致しません。"))
+            extra["arContext"]=prefix[:split]
+    elif keep_score is None and start==0 and abs(end-m["duration"])<.00001:
         score=next((a.get("score","") for a in m["assets"] if a["id"]==initial.get("asset")),"")
     if include_following and end<m["duration"]:
         offset_frames=len(past)+length
@@ -394,6 +467,9 @@ def accept(model,folder,req,stage,*,whole_song=False):
     else:
         event=m["history"][-1]
         event.update(sourceMaster=base,keepScore=req["method"]=="ar" and bool(req.get("score")))
+        for field in ("strategy","styleStart","styleTokens","styleHash"):
+            if field in req:event[field]=req[field]
+        if req.get("strategy") in COVERS:event["arGenerated"]=round(start*25)+req["length"]
         if "arContext" in req:event["arContextTokens"]=len(req["arContext"])
         if "following" in req:event["followingTokens"]=len(req["following"])
     return m

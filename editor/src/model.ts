@@ -48,8 +48,25 @@ export interface Project {
 }
 export interface Codes {rate:number; codes:number[]}
 export type Method = 'ar'|'dit'|'edit'
-export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number;keep_score?:boolean}
-type SongRun = Omit<Job,'method'|'ar'|'dit'|'keep_score'>
+export type Strategy = 'cover'|'cover_style'|'score'|'free'|'style'
+export type StyleSource = {id:string;file:string;parts:{name:string;start:number;frames:number}[]}
+export type StyleRange = {id:string;part:number;offset:number;frames:number}
+export type Job = {track:string;start:number;end:number;method:'ar'|'dit';seed:number;ar:string;dit:string;history:number;alpha:number;fade:number;strategy?:Strategy;style?:StyleRange}
+type SongRun = Omit<Job,'method'|'ar'|'dit'|'strategy'|'style'>
+export const usesStyle=(strategy:Strategy)=>strategy==='cover_style'||strategy==='style'
+export const usesScore=(strategy:Strategy)=>strategy==='cover'||strategy==='cover_style'||strategy==='score'
+export const strategyLabels=()=>({
+  cover:tr("カバー生成"),cover_style:tr("カバー＋スタイル参照"),score:tr("楽譜＋元の演奏"),
+  free:tr("通常の再生成"),style:tr("スタイル参照")
+})
+export function takeOptions(preference:Strategy,score:{available:boolean;reason:string},end:number){
+  const cover=score.available&&end<=600
+  const available={cover,cover_style:cover,score:score.available,free:true,style:true}
+  const recommended:Strategy=cover?'cover':score.available?'score':'free'
+  const strategy=available[preference]?preference:recommended
+  const reason=score.reason||(!cover?tr("カバーは選択の終わりが曲頭から600秒以内の場合に使えます。"):'')
+  return {available,strategy,recommended,reason}
+}
 export type Proposal = {instrument:string;section:number;name:string;ar:string;dit:string;lockAr:boolean;lockDit:boolean;aiAr?:string;aiDit?:string}
 // null requests an ACE caption. A string supplies context without requesting that role.
 export type TakeRow = Span & {source:string;ar:string|null;dit:string|null}
@@ -65,6 +82,7 @@ export type Library = {recent:ListItem[]; recovery:ListItem[];pending:boolean;re
 export type Action = 'open'|'import'|'recent'|'recovery'|'pending'|'new'|'save'|'saveAs'|'render'|'regenerate'|'regenerate_song'|'add_track'|'preview'
 export type Request = {op:Action; id?:string; options?:Compose; model?:Project; job?:Job; runs?:SongRun[]; instrument?:Instrument}
 export type MMAPI = {
+  pickStyle:()=>Promise<StyleSource|null>
   language:(choice?:import('./i18n.ts').Choice)=>Promise<import('./i18n.ts').LanguageState>
   propose:(options:Compose,rethink:boolean,manual?:boolean)=>Promise<Proposal[]>
   proposeTrack:(model:Project,instrument:Instrument,rethink:boolean,manual:boolean)=>Promise<Proposal[]>

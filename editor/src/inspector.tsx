@@ -1,8 +1,8 @@
-import {locale,tr} from './i18n.ts'
+import {tr} from './i18n.ts'
 import {useMemo} from 'react'
 import {ArrowLeft,ArrowRight,Check,Copy,FilePlus2,Headphones,History,LockKeyhole,LockKeyholeOpen,MoveHorizontal,Music2,Plus,RotateCcw,Scissors,Shuffle,Sparkles,Trash2} from 'lucide-react'
 import {trackLabel,active,asset,bar,clamp,compositionPrompt,globalPrompt,kinds,len,localPrompts,net,overlaps,params,sourceAt,time,tokenRatio,shortPrompt,instructions,takeRequests,updatePrompts} from './model.ts'
-import type {Clip,Hit,Param} from './model.ts'
+import {strategyLabels,usesScore,type Clip,type Hit,type Param,type Strategy} from './model.ts'
 import {estimate} from './audio.ts'
 import {Btn,Field,Num,kindLabel,sectionColor} from './controls.tsx'
 import {seed,type Studio} from './studio.ts'
@@ -50,8 +50,7 @@ function PromptPanel({s}:Props){
   const key=ar?'draftAr':'draftDit',lock=ar?'lockAr':'lockDit',draftLock=ar?'draftLockAr':'draftLockDit'
   const drums=s.track?.kind==='drums',global=s.promptTab==='global'
   const local=useMemo(()=>localPrompts(p,s.trackId,s.range),[p,s.trackId,s.range])
-  const score=useMemo(()=>s.method==='ar'?s.score:undefined,[p,s.trackId,s.range,s.bank,s.method,locale])
-  const usingScore=score?.available&&s.keepScore
+  const usingScore=s.method==='ar'&&usesScore(s.takeOptions.strategy)
   const tabs=<div className="seg">
     <Btn tip={tr("全体プロンプトを編集")} on={global} onClick={()=>s.showPrompt('global')}>{tr("全体")}</Btn>
     <Btn tip={drums?tr("区間の指示を表示"):tr("元プロンプトを編集")} on={!global&&(drums||s.promptTab==='source')} onClick={()=>s.showPrompt('source')}>{tr("局所")}</Btn>
@@ -148,12 +147,7 @@ function PromptPanel({s}:Props){
       {s.method!=='dit'&&<Field label="α"><Num label={tr("対比強度")} min={0} max={1} step={.05} value={d.alpha} onChange={n=>s.setting('alpha',n)}/></Field>}
       {s.hasHistory&&<Field label={tr("参照")}><Num label={tr("参照する履歴")} min={0} max={32} step={1} value={d.history} unit={tr("小節")} onChange={n=>s.setting('history',n)}/></Field>}
     </div>
-    {score?<div className="scoreChoice">
-      <label><input type="checkbox" aria-describedby="scoreHint" disabled={!score.available} checked={usingScore}
-        onChange={e=>{s.keepScore=e.target.checked;s.emit()}}/>{tr("メロディとコードを保つ")}</label>
-      <small id="scoreHint">{score.reason||(usingScore?tr("演奏は曲の頭から参照します"):'')}</small>
-      {reference}
-    </div>:reference}
+    {reference}
   </>
 }
 function TransferButtons({s}:Props){
@@ -270,6 +264,8 @@ export function Takes({s}:Props){
   const groups=[...new Set(grouped.map(c=>c.takeGroup!))]
   const a=asset(p,s.clip?.asset)
   const h=p.history
+  const labels=strategyLabels()
+  const strategyName=(value:unknown)=>typeof value==='string'&&Object.hasOwn(labels,value)?labels[value as Strategy]:''
   return <aside className="panel takes">
     <div className="panelTitle tabs">
       <Btn tip={tr("テイク比較")} on={s.takeTab==='takes'} onClick={()=>{s.takeTab='takes';s.emit()}}><Headphones/>{tr("テイク比較")}</Btn>
@@ -286,9 +282,10 @@ export function Takes({s}:Props){
               const list=members.filter(c=>c.take===take),c=list[0],a=asset(p,c.asset)
               const on=list.some(active),listen=s.audition?.group===group&&s.audition.take===take
               const q=p.prompts.find(q=>q.take===take&&q.takeGroup===group)
+              const label=strategyName(h.find(e=>e.asset===c.asset&&e.takeGroup===group)?.strategy)
               return <div key={take} className={'take '+(on?'adopted ':'')+(listen?'listening':'')}>
                 <Btn tip={tr("テイク ")+take+tr(" を試聴")} onClick={()=>{if(listen&&s.playing)s.pause();else s.compare(group,take)}}>
-                  <b>{take}</b><span title={q?.ar||a?.prompt}>{shortPrompt(q?.ar||a?.prompt||a?.id||'',p.prompts.filter(e=>e.takeGroup===group).map(e=>e.ar||''))}<small>{listen?tr("試聴中　"):''}{a?.seed!=null?'Seed '+a.seed:a?.wav}</small></span>
+                  <b>{take}</b><span title={q?.ar||a?.prompt}>{shortPrompt(q?.ar||a?.prompt||a?.id||'',p.prompts.filter(e=>e.takeGroup===group).map(e=>e.ar||''))}<small>{listen?tr("試聴中　"):''}{label&&label+' · '}{a?.seed!=null?'Seed '+a.seed:a?.wav}</small></span>
                   <Headphones/>
                 </Btn>
                 <Btn tip={tr("テイク ")+take+tr(" を採用")} disabled={on&&!s.audition} onClick={()=>s.compare(group,take,true)}>{on?<><Check/>{tr("採用中")}</>:tr("採用")}</Btn>
@@ -302,7 +299,7 @@ export function Takes({s}:Props){
       </>:<>
         {!h.length&&<p>{tr("生成の記録はありません。")}</p>}
         {h.slice().reverse().map((event,i)=><details key={i}>
-          <summary>{event.action==='add_track'?String(event.instrument)+tr(" を追加"):String(event.action||tr("記録"))}　{event.method?String(event.method).toUpperCase():''} {event.seed!=null?'Seed '+event.seed:''}</summary>
+          <summary>{strategyName(event.strategy)||(event.action==='add_track'?String(event.instrument)+tr(" を追加"):String(event.action||tr("記録")))}　{event.method?String(event.method).toUpperCase():''} {event.seed!=null?'Seed '+event.seed:''}</summary>
           {typeof event.start==='number'&&typeof event.end==='number'&&<Btn tip={tr("履歴の位置を選択")} onClick={()=>s.select({start:Number(event.start),end:Number(event.end)})}>{time(event.start)} – {time(event.end)}</Btn>}
           <pre>{JSON.stringify(event,null,2)}</pre>
         </details>)}

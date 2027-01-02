@@ -3,7 +3,7 @@ import {setLocale,isChoice,systemLanguage,tr} from '../src/i18n.ts'
 setLocale('ja')
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {scoreState,trackLabel} from '../src/model.ts'
+import {scoreState,trackLabel,takeOptions,usesScore,usesStyle,strategyLabels} from '../src/model.ts'
 import {arrange,bar,changeClip,choose,curve,draft,instructions,mark,normalize,point,round,setContrast,setLock,shortPrompt,sourceAt,split,tokenRatio,transfer,updatePrompts,valueAt} from '../src/model.ts'
 import {applyProposals,compositionPrompt,globalPrompt,localPrompts,promptRows,promptSource,setGlobalPrompt,songPlan,songRuns,sourceDraft,takeRequests} from '../src/model.ts'
 const mk=()=>normalize({
@@ -26,6 +26,25 @@ test('score availability and reasons match the engine fixtures',()=>{
  const short=new Map([['original',{tokens:{codes:[0]}}]])
  assert.match(scoreState(data.project,r.track,r,short).reason,/途切れ/)
  assert.ok(scoreState(data.project,r.track,{start:0,end:.37}).available)
+})
+test('retake strategies choose a usable default and keep style and score independent',()=>{
+ const ok={available:true,reason:''},missing={available:false,reason:'Missing score'}
+ assert.equal(takeOptions('cover',ok,600).strategy,'cover')
+ assert.equal(takeOptions('cover',ok,600.01).strategy,'score')
+ assert.equal(takeOptions('free',ok,600.01).recommended,'score')
+ assert.match(takeOptions('cover',ok,601).reason,/600/)
+ const fallback=takeOptions('cover',missing,12)
+ assert.equal(fallback.strategy,'free')
+ assert.equal(fallback.reason,missing.reason)
+ for(const id of Object.keys(strategyLabels())){
+   assert.equal(takeOptions(id,ok,12).strategy,id)
+   assert.equal(takeOptions(id,ok,12).recommended,'cover')
+   assert.equal(takeOptions(id,missing,12).recommended,'free')
+   assert.equal(fallback.available[id],!usesScore(id))
+   assert.equal(usesStyle(id),['cover_style','style'].includes(id))
+ }
+ assert.equal(takeOptions('style',missing,12).strategy,'style')
+ assert.equal(takeOptions('free',ok,12).strategy,'free')
 })
 test('editable tempo, mixed meter and fractional beats',()=>{
  assert.equal(bar(mk()),2)
